@@ -1,0 +1,329 @@
+const { execFile } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
+const { Memory } = require('./memory')
+const media = require('./media')
+
+const automaticModes = new Set(['busy', 'gaming'])
+const urgent = /darurat|kecelakaan|bunuh diri|tolong segera|putus|rumah sakit|bahaya|sakit|\buang\b|\botp\b|\bpin\b|transfer|mendesak|password|kata sandi/i
+
+// Run the same Rust model and safety checks for simulation and live replies.
+// Pass chat content through stdin, never via process arguments.
+function generate(input, signal) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(process.env.MYTWIN_WORKER, ['--reply'], { signal, timeout: 130000 }, (error, stdout) => {
+      if (error) return reject(error)
+      try { resolve(JSON.parse(stdout)) } catch (parseError) { reject(parseError) }
+    })
+    child.stdin.on('error', reject)
+    child.stdin.end(JSON.stringify(input))
+  })
+}
+
+function sleepTime(config, date = new Date()) {
+  const time = date.toTimeString().slice(0, 5)
+  return config.schedule && (config.start < config.end
+    ? time >= config.start && time < config.end
+    : time >= config.start || time < config.end)
+}
+
+class Assistant {
+  constructor(app) {
+    this.app = app
+    this.generate = generate
+    this.queue = []
+    this.memory = new Memory(app.authDir)
+    this.lastSent = new Map()
+    this.seen = new Set()
+    this.load()
+  }
+
+  load() {
+    this.contact = this.app.inbox.number
+      ? this.app.sessionDir.slice(this.app.authDir.length) + ':' + this.app.inbox.number : ''
+    this.config = this.memory.profile(this.contact)
+    this.mode = 'available'
+    this.notice = ''
+    this.lastPoll = Date.now()
+    this.ownReplies = new Set()
+    this.latency = null
+    this.cancel()
+  }
+
+  cancel() {
+    this.disarm()
+    this.job = null
+    this.version = randomUUID()
+  }
+
+  disarm() {
+    for (const item of this.queue) item.reason = 'Balasan dibatalkan.'
+    this.queue.length = 0
+    if (this.running) {
+      const { controller, item } = this.running
+      if (item.state === 'ready') item.reason = 'Balasan dibatalkan.'
+      controller.abort()
+      this.running = null
+    }
+    clearTimeout(this.timer)
+    this.timer = null
+    this.armed = false
+    this.armedAt = null
+    this.simulation = false
+  }
+
+  effective() {
+    if (Date.now() - this.lastPoll > 15000) this.disarm()
+    if (sleepTime(this.config)) {
+      this.disarm()
+      return 'sleep'
+    }
+    return this.mode
+  }
+
+  status() {
+    const mode = this.effective()
+    return { mode, base: this.mode, scheduled: mode !== this.mode, armed: this.armed,
+      simulation: this.simulation,
+      preview: 'Pesan teks baru diproses Qwen secara berurutan. Tidak ada templat balasan.',
+      canArm: automaticModes.has(mode), memory: this.config.memory, model: this.config.model,
+      notice: this.notice, latency: this.latency, version: this.version }
+  }
+
+  alert(text, important = false) {
+    this.notice = text
+    if (this.config.notify && (important || !['focus', 'sleep'].includes(this.effective()))) {
+      execFile('notify-send', ['-a', 'MyTwin', 'MyTwin', text], { timeout: 4000 }, () => {})
+    }
+  }
+
+  receive(item) {
+    const key = this.contact + '/' + item.key.id
+    if (this.seen.has(key)) {
+      item.reason = 'Pesan sudah pernah diterima.'
+      return
+    }
+    this.seen.add(key)
+    if (this.seen.size > 2048) this.seen.delete(this.seen.values().next().value)
+    this.memory.add(this.contact, item.key.id, 'kontak', item.text)
+    if (urgent.test(item.text)) {
+      this.disarm()
+      item.reason = 'Pesan penting atau mendesak. Balas sendiri.'
+      this.alert(item.reason, true)
+      return
+    }
+    const mode = this.effective()
+    if (mode === 'available' && !this.notice) this.alert('Ada pesan baru di MyTwin.')
+    if (!this.armed || !automaticModes.has(mode)) {
+      item.reason = 'AI belum aktif saat pesan diterima.'
+      return
+    }
+    if (item.kind || item.text.includes('[Asisten AI]')) {
+      item.reason = 'Media atau pesan dari AI perlu ditangani sendiri.'
+      return
+    }
+    if (!Number.isFinite(item.timestamp) || item.timestamp > Date.now() + 5000 ||
+        item.timestamp < this.armedAt || Date.now() - item.timestamp > 60000) {
+      item.reason = 'Pesan lama atau waktu pesan tidak valid.'
+      return
+    }
+    item.reason = 'Menunggu giliran AI…'
+    this.queue.push(item)
+    this.schedule()
+  }
+
+  schedule() {
+    if (!this.armed || this.running || this.timer || !this.queue.length) return
+    const wait = Math.max(500, this.config.seconds * 1000)
+    this.timer = setTimeout(() => {
+      this.timer = null
+      this.respond()
+    }, wait)
+    this.timer.unref()
+  }
+
+  async respond() {
+    const mode = this.effective()
+    if (!this.armed || !automaticModes.has(mode)) return
+    const item = this.queue.shift()
+    const { inbox, socket } = this.app
+    const version = this.version
+    const controller = new AbortController()
+    this.running = { controller, item }
+    const current = () => this.effective() === mode && this.armed &&
+      !controller.signal.aborted && version === this.version &&
+      this.app.connection === 'open' && socket === this.app.socket &&
+      !this.app.isOwner(inbox.number) && inbox.messages.includes(item)
+    try {
+      if (!current()) return
+      if (Date.now() - item.timestamp > 180000) {
+        item.reason = 'Antrean terlalu lama. Periksa pesan sendiri.'
+        return
+      }
+      item.reason = 'AI sedang menjawab…'
+      const started = Date.now()
+      const result = await this.generate({
+        text: item.text, config: this.config, mode,
+        context: this.memory.context(this.contact, item.key.id)
+      }, controller.signal)
+      if (!current()) return
+      this.latency = Date.now() - started
+      const reply = result.reply
+      if (result.error || typeof reply !== 'string' || !reply.startsWith('[Asisten AI] ') ||
+          /ALIHKAN|https?:\/\/|\b\d{6,}\b/i.test(reply) || urgent.test(reply)) {
+        item.reason = result.error || 'Jawaban perlu ditangani sendiri.'
+        this.alert(item.reason, true)
+        return
+      }
+      if (this.ownReplies.has(reply)) {
+        item.reason = 'Jawaban sama dengan balasan terakhir. Tidak dikirim ulang.'
+        return
+      }
+      this.ownReplies.add(reply)
+      if (this.ownReplies.size > 10) this.ownReplies.delete(this.ownReplies.values().next().value)
+      this.lastSent.set(this.contact, Date.now())
+      await inbox.send(item, reply, socket, this.simulation)
+      if (current()) this.memory.add(this.contact, 'out:' + item.key.id, 'otomatis', reply)
+    } catch {
+      if (!current()) return
+      if (item.state === 'unknown') {
+        this.disarm()
+        this.alert(item.reason, true)
+      } else if (item.state === 'sent') {
+        this.notice = 'Terkirim, tetapi riwayat gagal disimpan.'
+      } else {
+        item.reason = 'AI gagal menjawab. Periksa Ollama dan model lokal.'
+        this.alert(item.reason, true)
+      }
+    } finally {
+      if (this.running?.controller === controller) {
+        this.running = null
+        this.schedule()
+      }
+    }
+  }
+
+  owner(item) {
+    const text = item.message?.conversation || item.message?.extendedTextMessage?.text
+    if (item.key.remoteJid !== this.app.inbox.number + '@s.whatsapp.net') return
+    if (text && this.ownReplies?.has(text)) {
+      this.ownReplies.delete(text)
+      return
+    }
+    this.disarm()
+    this.job = null
+    this.mode = 'available'
+    this.version = randomUUID()
+    this.notice = 'Balasan dari perangkatmu terdeteksi. Kendali manual aktif.'
+    if (text && item.key.id) this.memory.add(this.contact, item.key.id, 'pemilik', text)
+  }
+
+  async process(job, id, sample) {
+    try {
+      if (sample !== undefined) {
+        const result = await this.generate({ text: sample, config: this.config,
+          mode: this.mode === 'gaming' ? 'gaming' : 'busy' })
+        job.result = result.reply
+        job.error = result.error
+      } else if (id) {
+        const item = this.app.inbox.source(id)
+        if (!item.kind) throw new Error('Pilih media.')
+        const raw = await media.analyze(item, this.app.baileys, this.config.vision)
+        if (job !== this.job) return
+        const text = item.kind === 'audio' ? raw : await media.describe(raw, this.config.model)
+        if (job !== this.job || this.app.inbox.source(id) !== item) return
+        item.analysis = text
+        item.raw = raw
+        item.text = [item.caption, text].filter(Boolean).join('\n')
+        job.result = item.text
+      } else {
+        if (!this.config.memory) throw new Error('Aktifkan memori dengan persetujuan kontak.')
+        this.memory.prune()
+        const rows = this.memory.rows(this.contact, 24)
+        if (!rows.length) throw new Error('Belum ada riwayat untuk diringkas.')
+        const text = await media.summarize(this.config.model, rows)
+        if (job !== this.job) return
+        job.oldest = rows[0].at
+        job.result = text
+      }
+    } catch (error) {
+      job.error = error.message.startsWith('Command failed') ? 'Pemrosesan media gagal.' : error.message.slice(0, 160)
+    }
+    job.done = true
+  }
+
+  handle({ op, data = {} }) {
+    const { inbox, connection } = this.app
+    switch (op) {
+      case 'raw': {
+        const item = inbox.source(data.id)
+        if (!item.raw) throw new Error('Hasil media tidak tersedia.')
+        return item.raw
+      }
+      case 'monitor': return media.monitor()
+      case 'speak': return media.speak(data.text)
+      case 'profile': return { config: this.config, number: inbox.number, ...this.status() }
+      case 'history':
+        this.memory.prune()
+        return { number: inbox.number, rows: this.memory.rows(this.contact, 100, data.before),
+          summary: this.memory.summary(this.contact), stats: this.memory.stats(this.contact) }
+      case 'mode':
+        if (!['available', 'busy', 'gaming', 'focus', 'sleep'].includes(data.mode)) throw new Error('Mode tidak valid.')
+        this.cancel()
+        this.mode = data.mode
+        this.notice = ''
+        return this.status()
+      case 'takeover':
+        this.disarm()
+        this.notice = ''
+        return this.status()
+      case 'job':
+        if (!this.job || this.job.id !== data.job) throw new Error('Proses dibatalkan.')
+        return this.job
+    }
+    if (data.version !== this.version || data.number !== inbox.number) throw new Error('Sesi berubah. Buka ulang halaman.')
+    switch (op) {
+      case 'review':
+        if (!this.config.memory || !this.job?.oldest || this.job.id !== data.job ||
+            typeof data.text !== 'string' || !data.text.trim() || data.text.length > 700) {
+          throw new Error('Buat dan periksa ringkasan terlebih dahulu.')
+        }
+        this.memory.setSummary(this.contact, data.text.trim(), this.job.oldest)
+        this.cancel()
+        return this.status()
+      case 'save':
+        this.config = this.memory.save(this.contact, data.config)
+        this.cancel()
+        return this.status()
+      case 'clear':
+        this.cancel()
+        this.memory.clear(data.all === true ? null : this.contact)
+        return this.status()
+      case 'arm':
+        if (this.app.isOwner(inbox.number)) throw new Error('Ganti nomor kontak dengan nomor pengirim lain.')
+        if (!data.number || connection !== 'open' || data.consent !== true || !automaticModes.has(this.effective())) {
+          throw new Error('Periksa koneksi, mode dan persetujuan.')
+        }
+        this.cancel()
+        this.simulation = data.simulation !== false
+        this.lastPoll = Date.now()
+        this.armedAt = Math.floor(Date.now() / 1000) * 1000
+        this.armed = true
+        this.notice = ''
+        return this.status()
+      case 'simulate':
+      case 'analyze':
+      case 'summary': {
+        if (this.job && !this.job.done) throw new Error('Tunggu proses sebelumnya.')
+        if (op === 'analyze' && !data.id) throw new Error('Pilih media.')
+        if (op === 'simulate' && (typeof data.text !== 'string' || !data.text.trim() || data.text.length > 2000)) {
+          throw new Error('Isi pesan simulasi.')
+        }
+        this.job = { id: randomUUID(), done: false }
+        this.process(this.job, op === 'analyze' ? data.id : null, op === 'simulate' ? data.text : undefined)
+        return this.job.id
+      }
+      default: throw new Error('Perintah tidak dikenal.')
+    }
+  }
+}
+module.exports = { Assistant, sleepTime }

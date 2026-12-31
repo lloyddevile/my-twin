@@ -1,0 +1,39 @@
+# WhatsApp Baileys
+
+Wrapper Baileys yang dimodifikasi untuk membangun otomasi dan integrasi WhatsApp menggunakan Node.js.
+
+<p>
+  <img src="https://img.shields.io/badge/Node.js-20%2B-43853D?logo=node.js&logoColor=white" alt="Node.js 20 atau lebih baru">
+  <img src="https://img.shields.io/badge/License-MIT-blue" alt="Lisensi MIT">
+</p>
+
+## Daftar Isi
+
+- [Fitur](#fitur)
+- [Persyaratan](#persyaratan)
+- [Instalasi](#instalasi)
+- [Lisensi](#lisensi)
+
+## Fitur
+
+- Pairing WhatsApp secara manual maupun otomatis
+- Pesan interaktif dan tombol aksi
+- Pengiriman album berisi beberapa gambar
+- Dukungan pesan event, hasil polling, produk, dan permintaan pembayaran
+- Pengelolaan grup dan chat
+- Dukungan multi-device
+- Dirancang agar ringan dan dapat diskalakan
+
+## Persyaratan
+
+- Node.js versi 20 atau lebih baru
+
+## Instalasi
+
+```bash
+npm install lloyddevile/baileys
+```
+
+## Lisensi
+
+Proyek ini menggunakan lisensi MIT.

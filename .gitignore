@@ -1,0 +1,25 @@
+# Build output
+/target/
+/desktop/target/
+
+# Node dependencies
+/desktop/whatsapp/node_modules/
+
+# Local WhatsApp credentials and runtime data
+**/whatsapp-auth/
+**/auth_info_baileys/
+**/creds.json
+**/active-session.txt
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+
+# Local environment and logs
+.env
+.env.*
+!.env.example
+*.log
+
+# Editor and OS files
+.DS_Store
+.vscode/

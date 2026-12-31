@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MyTwin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="wa" viewBox="0 0 24 24"><path d="M4 17a10 10 0 1 1 3 3l-5 2z"/><path fill="currentColor" stroke="none" d="M8 6q1-1 2 2l.5 1q0 1-1.3 2 1.5 3 4.5 4l1.5-2q3 1 3.3 2 0 3-3 3Q8 16 6.5 9 6.5 7 8 6"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14ZM18 2v6m-3-3h6"/></symbol>
+  <symbol id="spark" viewBox="0 0 24 24"><path d="M10 4q1 9 9 10-8 1-9 9-1-8-9-9 8-1 9-10ZM19 1v7m-3.5-3.5h7"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+  <symbol id="reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></symbol>
+  <symbol id="reload" viewBox="0 0 24 24"><path d="M4 10a8 8 0 0 1 15-2l1 2m0-6v6h-6M20 14a8 8 0 0 1-15 2l-1-2m0 6v-6h6"/></symbol>
+  <symbol id="plane" viewBox="0 0 24 24"><path d="m2 10 20-8-8 20-3-9zM11 13 22 2"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="m3 6 9 7 9-7"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 13 5 5 11-12"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="warning" viewBox="0 0 24 24"><path d="M12 3 1 21h22zM12 10v4m0 3v.3"/></symbol>
+  <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></symbol>
+</svg>
+<nav aria-label="Navigasi utama">
+  <button data-page="home" aria-current="page">Beranda</button>
+  <button data-page="history">Percakapan</button>
+  <button data-page="memory">Memori</button>
+  <button data-page="style">Gaya balas</button>
+  <button data-page="modes">Mode</button>
+  <button data-page="analytics">Analitik</button>
+  <button data-page="preferences">Pengaturan</button>
+  <button data-page="system">Sistem</button>
+</nav>
+<aside id="alerts" hidden><span id="notice" role="status"></span><button id="takeover">Ambil alih</button></aside>
+<div id="toast" role="alert" hidden></div>
+<div id="workspace" hidden>
+  <div class="sheet-title">
+    <small id="scope">MyTwin</small>
+    <h2 id="page-title"></h2>
+    <p id="description"></p>
+    <img src="cat.svg" alt="">
+  </div>
+  <div class="sheet">
+    <section id="history" hidden>
+      <h3>Riwayat tersimpan</h3>
+      <p class="hint">Pesan baru disimpan hanya ketika memori aktif. Isi percakapan tetap di perangkat ini.</p>
+      <div id="timeline"></div>
+      <button class="primary secondary" id="older">Muat lebih lama</button>
+    </section>
+    <section id="memory" hidden>
+      <form data-config>
+        <label class="check"><input name="memory" type="checkbox"> Kontak ini setuju riwayat teks disimpan dan dipakai sebagai konteks AI.</label>
+        <p class="hint">SQLite lokal tanpa enkripsi tambahan. Menonaktifkan memori menghentikan pencatatan dan penggunaan konteks. Riwayat lama tetap ada sampai dihapus atau kedaluwarsa.</p>
+        <label>Simpan selama<select name="days"><option value="1">1 hari</option><option value="7">7 hari</option><option value="30">30 hari</option><option value="90">90 hari</option></select></label>
+        <button class="primary">Simpan pengaturan memori</button>
+      </form>
+      <h3>Ringkasan AI</h3>
+      <p class="hint">Menggunakan hingga 24 pesan terakhir. Periksa hasilnya sebelum digunakan sebagai konteks.</p>
+      <p id="summary-text" class="bubble"></p>
+      <button class="primary secondary" id="summarize">Ringkas percakapan</button>
+      <div id="review-area" hidden>
+        <label>Periksa dan koreksi sebelum menyimpan<textarea id="review-text" maxlength="700"></textarea></label>
+        <button class="primary" id="review">Gunakan ringkasan ini</button>
+      </div>
+      <div class="pair"><button class="danger" id="erase">Hapus riwayat kontak</button><button class="danger" id="erase-all">Hapus semua riwayat</button></div>
+    </section>
+    <section id="style" hidden>
+      <form data-config>
+        <div class="pair"><label>Nada bicara<select name="tone"><option>santai</option><option>hangat</option><option>formal</option></select></label>
+        <label>Panjang draf<select name="length"><option>singkat</option><option>sedang</option><option>panjang</option></select></label></div>
+        <div class="pair"><label>Sapaan<input name="nickname" maxlength="40" placeholder="Contoh: Kak"></label>
+        <label>Emoji<select name="emoji"><option>tanpa emoji</option><option>sesekali</option><option>sering</option></select></label></div>
+        <label>Preferensi komunikasi<textarea name="preferences" maxlength="240" placeholder="Gunakan aku dan kamu. Hindari singkatan."></textarea></label>
+        <label>Fakta yang boleh disebut<textarea name="facts" maxlength="240" placeholder="Hanya informasi yang boleh diketahui kontak ini."></textarea></label>
+        <button class="primary">Simpan gaya balas</button>
+      </form>
+    </section>
+    <section id="modes" hidden>
+      <h3>Aktivitas saat ini</h3>
+      <div id="mode-options">
+        <button data-mode="available">Tersedia<small>Balas sendiri</small></button>
+        <button data-mode="busy">Sibuk<small>Bantuan draf</small></button>
+        <button data-mode="focus">Fokus<small>Hanya pemberitahuan penting</small></button>
+        <button data-mode="sleep">Tidur<small>Jeda bantuan</small></button>
+        <button data-mode="gaming">Gaming<small>Draf saat bermain</small></button>
+      </div>
+      <form data-config>
+        <label class="check"><input type="checkbox" name="schedule"> Jadwalkan tidur setiap hari (waktu lokal)</label>
+        <div class="pair"><label>Mulai<input type="time" name="start" required></label><label>Bangun<input type="time" name="end" required></label></div>
+        <label>Jeda antrean balasan otomatis<select name="seconds"><option value="2">2 detik</option><option value="5">5 detik</option><option value="10">10 detik</option><option value="30">30 detik</option></select></label>
+        <button class="primary">Simpan jadwal dan jeda</button>
+      </form>
+      <h3>Balasan otomatis</h3>
+      <p class="hint">Pesan teks baru diproses Qwen secara berurutan. Koneksi terputus atau pergantian mode mematikannya.</p>
+      <p id="auto-preview" class="bubble"></p>
+      <label class="check"><input id="auto-consent" type="checkbox"> Kontak ini setuju menerima balasan otomatis dengan label AI.</label>
+      <label class="check"><input id="auto-simulation" type="checkbox" checked> Simulasi saja — AI membuat dan mencatat balasan tanpa mengirim ke WhatsApp.</label>
+      <button class="primary" id="arm" disabled>Aktifkan untuk sesi ini</button>
+    </section>
+    <section id="analytics" hidden>
+      <h3>Aktivitas sesi</h3>
+      <div class="metrics" id="session-counts"></div>
+      <h3>Pesan tersimpan per hari</h3>
+      <p class="hint">Hijau untuk pesan masuk, ungu untuk balasan. Jumlah mengikuti masa simpan memori.</p>
+      <div id="daily"></div>
+    </section>
+    <section id="preferences" hidden>
+      <button class="primary secondary" id="open-wa">Kelola WhatsApp</button>
+      <form data-config>
+        <label>Model teks lokal<select name="model"></select></label>
+        <label>Model visual lokal<select name="vision"></select></label>
+        <p class="hint">Pilih model visual yang mendukung gambar. Gunakan Qwen untuk teks dan Moondream untuk gambar jika tersedia.</p>
+        <label class="check"><input type="checkbox" name="notify"> Notifikasi desktop tanpa isi pesan</label>
+        <button class="primary">Simpan pengaturan</button>
+      </form>
+      <h3>Media dan privasi</h3>
+      <p class="hint">Klik kartu media di kotak masuk untuk memprosesnya secara lokal. Batas 16 MB dan 2 menit. Whisper mentranskripsi suara, model visual mendeskripsikan foto atau tiga cuplikan video. Hasil mungkin dalam bahasa Inggris. Periksa sebelum membuat draf. Audio dan gambar tidak dimasukkan ke riwayat.</p>
+    </section>
+    <section id="system" hidden>
+      <h3>Perangkat</h3>
+      <div class="metrics" id="resources"></div>
+      <h3>Ollama dan Whisper</h3>
+      <div id="models"></div>
+      <p class="hint">Sampel sistem diperbarui tiap 5 detik. Durasi draf terakhir mencakup waktu pemuatan model.</p>
+    </section>
+  </div>
+</div>
+<dialog id="raw-dialog"><header><h2>Hasil model lokal</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header><p id="raw-text" class="bubble"></p></dialog>
+<dialog id="delete-dialog">
+  <form method="dialog">
+    <h2>Hapus riwayat?</h2><p id="delete-copy"></p>
+    <div class="dialog-actions"><button class="primary secondary" value="cancel" autofocus>Batal</button><button class="primary" value="delete">Hapus</button></div>
+  </form>
+</dialog>
+<main id="home">
+  <section class="panel control">
+    <div class="brand">
+      <svg viewBox="0 0 40 38" aria-hidden="true"><path fill="#be76ff" d="M16 10h16a7 7 0 0 1 7 7v8a7 7 0 0 1-6 7v6l-9-6h-8z"/><path fill="#d7ff4f" stroke="#191819" stroke-width="2" d="M9 1h15a8 8 0 0 1 8 8v9a8 8 0 0 1-8 8h-9L6 33v-8a8 8 0 0 1-5-7V9a8 8 0 0 1 8-8Z"/><path stroke="#191819" stroke-width="3" stroke-linecap="round" d="M13 10v6m7-6v6"/></svg>
+      MyTwin
+    </div>
+    <h1>Mau balas<br>apa <em>hari ini?</em></h1>
+    <div class="actions">
+      <button class="tile lime" id="settings-button" aria-haspopup="dialog">
+        <i><svg><use href="#wa"/></svg></i>
+        <span>WhatsApp<small id="connection-label">Belum dimulai</small></span>
+        <img class="phone" src="phone.svg" alt="">
+      </button>
+      <label class="tile white" for="busy">
+        <i><svg><use href="#moon"/></svg></i>
+        <span><b id="mode-title">Mode sibuk</b><small id="busy-label">Nonaktif</small></span>
+        <input type="checkbox" role="switch" id="busy">
+      </label>
+      <button class="tile purple" id="simulate">
+        <i><svg><use href="#spark"/></svg></i>
+        <span>Simulasi<small>Coba pesan contoh</small></span>
+        <svg class="chat-art" viewBox="0 0 88 78" aria-hidden="true">
+          <g transform="rotate(-12 35 26)"><path fill="#fafafa" d="M14 8h45q8 0 8 8v17q0 8-8 8H32L17 52l2-11h-5q-8 0-8-8V16q0-8 8-8"/><path stroke="#1a191a" stroke-width="5" stroke-linecap="round" d="M21 24h1m9 0h1m9 0h1"/></g>
+          <g transform="rotate(9 55 55)"><path fill="#171617" d="M37 32h38q7 0 7 7v15q0 7-7 7h-4l2 10-14-10H37q-8 0-8-7V39q0-7 8-7"/><path fill="#d7ff4f" d="M55 55 47 47a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/></g>
+        </svg>
+      </button>
+      <button class="tile white" id="guide-button" aria-haspopup="dialog">
+        <i><svg><use href="#book"/></svg></i>
+        <span>Panduan<small>Cara pakai MyTwin</small></span>
+        <svg class="arrow"><use href="#arrow"/></svg>
+      </button>
+    </div>
+    <footer><svg><use href="#chip"/></svg><span>Ollama lokal</span><b id="active-model">Qwen2.5 · 1.5B</b></footer>
+  </section>
+
+  <section class="panel studio">
+    <header><h2>Ruang balas</h2><button class="circle" id="reset-button" aria-label="Kosongkan pesan dan draf" title="Kosongkan pesan dan draf"><svg><use href="#reset"/></svg></button></header>
+    <form id="draft-form">
+      <div class="note">
+        <label for="msg">Pesan masuk</label>
+        <svg class="smile" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#faf9f4"/><path stroke="#191819" fill="none" stroke-width="4" stroke-linecap="round" d="M25 17v10m14-10v10M15 35c6 17 29 17 34 0"/></svg>
+        <textarea id="msg" maxlength="1000" placeholder="Tulis pesan atau pilih dari kotak masuk…" aria-describedby="message-help"></textarea>
+        <span id="char-count">0 / 1000</span>
+      </div>
+      <button type="button" id="raw-button" hidden>Lihat hasil media asli</button>
+      <p class="hint" id="message-help"></p>
+      <button class="primary" id="draft-button" disabled><svg><use href="#spark"/></svg><span>Buat draf</span></button>
+    </form>
+    <div class="result">
+      <header><h3>Draf balasan</h3><button id="speak" hidden>Bacakan</button></header>
+      <output id="draft-output" aria-live="polite" data-empty="true">Aktifkan mode sibuk dan masukkan pesan.</output>
+      <img src="cat.svg" alt="">
+    </div>
+    <button class="primary" id="whatsapp-send" disabled><svg><use href="#plane"/></svg>Tinjau dan kirim</button>
+  </section>
+
+  <section class="panel activity">
+    <header><h2>Aktivitas</h2><button class="circle" id="refresh-button" title="Perbarui status" aria-label="Perbarui status"><svg><use href="#reload"/></svg></button></header>
+    <div class="chart" aria-label="Jumlah pesan dalam sesi ini">
+      <div><strong id="total">0</strong>Pesan masuk</div>
+    </div>
+    <div class="legend">
+      <div data-kind="ready"><i><svg><use href="#mail"/></svg></i>Belum dibalas<b>0</b></div>
+      <div data-kind="sent"><i><svg><use href="#check"/></svg></i>Terkirim<b>0</b></div>
+      <div data-kind="sending"><i><svg><use href="#clock"/></svg></i>Mengirim<b>0</b></div>
+      <div data-kind="unknown"><i><svg><use href="#warning"/></svg></i>Perlu diperiksa<b>0</b></div>
+    </div>
+    <header><h3>Kotak masuk</h3><button id="reply-mode" hidden></button></header>
+    <div id="whatsapp-inbox" aria-live="polite"><p class="message-empty">Belum ada pesan masuk.</p></div>
+  </section>
+</main>
+<dialog id="settings" aria-labelledby="settings-title">
+  <header><h2 id="settings-title">WhatsApp</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header>
+  <form id="whatsapp-form">
+    <label for="allowed-number">Nomor pengirim yang diizinkan</label>
+    <input type="text" id="allowed-number" required pattern="[1-9][0-9]{7,14}" maxlength="15" inputmode="numeric" autocomplete="off" placeholder="628123456789" aria-describedby="number-help">
+    <p class="hint" id="number-help">Isi nomor orang yang akan mengirim chat ke akunmu. Gunakan 8–15 digit dengan kode negara, misalnya 62812…. Mengganti kontak mengosongkan kotak masuk.</p>
+    <button class="primary" id="whatsapp-start">Mulai WhatsApp</button>
+  </form>
+  <output id="whatsapp-status" aria-live="polite"><span id="whatsapp-status-text">Belum dimulai</span></output>
+  <p class="hint" id="session-hint">Setelah login pertama, MyTwin menyimpan sesi di perangkat ini dan menyambung kembali saat dibuka.</p>
+  <p id="self-warning" role="alert" hidden>Nomor yang tersimpan adalah nomor akunmu sendiri. Masukkan nomor pengirim lain dan klik Simpan nomor. Tidak perlu pindai QR lagi.</p>
+  <div id="feedback" role="alert"></div>
+  <div id="whatsapp-qr-wrap"><img id="whatsapp-qr" alt="Pindai QR melalui perangkat tertaut di WhatsApp"></div>
+  <button id="whatsapp-stop" class="primary secondary" hidden>Hentikan WhatsApp</button>
+</dialog>
+<dialog id="guide" aria-labelledby="guide-title">
+  <header><h2 id="guide-title">Cara pakai MyTwin</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header>
+  <ol>
+    <li>Buka <b>WhatsApp</b>, masukkan nomor kontak yang setuju pesannya diproses AI, lalu mulai dan pindai QR jika diminta. Saat dibuka kembali, MyTwin memakai sesi yang tersimpan.</li>
+    <li>Pilih pesan dari <b>Kotak masuk</b>. Untuk mencoba tanpa mengirim, pilih <b>Simulasi</b>.</li>
+    <li>Aktifkan <b>Mode sibuk</b> dan pilih <b>Buat draf</b>. Jika pesan mendesak atau sensitif, balas sendiri.</li>
+    <li>Pilih <b>Tinjau dan kirim</b>. Periksa penerima dan isi pesan sebelum mengonfirmasi. Label [Asisten AI] ikut dikirim.</li>
+  </ol>
+  <p class="hint">Aktivitas menghitung hingga 50 pesan dalam sesi ini. Memutus koneksi atau mengganti kontak mengosongkan daftar.</p>
+</dialog>
+<dialog id="send-confirm" aria-labelledby="send-title">
+  <form method="dialog">
+    <h2 id="send-title">Kirim draf ini?</h2>
+    <p>Tujuan WhatsApp <strong id="recipient"></strong></p>
+    <p class="hint">Pesan masuk</p><p class="preview" id="original"></p>
+    <p class="hint">Balasan yang akan dikirim</p><p class="preview" id="preview"></p>
+    <div class="dialog-actions">
+      <button class="primary secondary" value="cancel" autofocus>Batal</button>
+      <button class="primary" id="confirm-send" value="send">Kirim sekarang</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>
