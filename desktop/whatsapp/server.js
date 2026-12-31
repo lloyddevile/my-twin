@@ -2,7 +2,6 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { Socket } = require('node:net')
 const { createInterface } = require('node:readline')
-const { randomUUID } = require('node:crypto')
 const { Assistant } = require('./assistant')
 const { Inbox, validNumber } = require('./inbox')
 
@@ -28,7 +27,6 @@ class WhatsApp {
     this.attempt = 0
     this.generation = 0
     this.saving = Promise.resolve()
-    this.drafts = new Map()
     this.assistant = new Assistant(this)
   }
 
@@ -58,7 +56,6 @@ class WhatsApp {
 
   status() {
     const assistant = this.assistant.status()
-    this.assistant.lastPoll = Date.now()
     return {
       connection: this.connection,
       qrDataUrl: this.qrDataUrl,
@@ -73,7 +70,6 @@ class WhatsApp {
     if (this.isOwner(number)) throw new Error(selfError)
     const changed = number !== this.inbox.number
     if (changed) {
-      this.drafts.clear()
       try {
         fs.writeFileSync(this.allowedFile + '.tmp', number, { mode: 0o600 })
         fs.renameSync(this.allowedFile + '.tmp', this.allowedFile)
@@ -103,6 +99,7 @@ class WhatsApp {
   }
 
   stop(state = 'idle') {
+    if (state !== 'retry') this.assistant.mode = 'available'
     this.assistant.cancel()
     ++this.generation
     clearTimeout(this.timer)
@@ -157,6 +154,7 @@ class WhatsApp {
           persist()
           this.attempt = 0
           this.connection = 'open'
+          this.assistant.syncMode()
           this.qrDataUrl = ''
           lastQr = null
         } else if (update.qr) {
@@ -171,10 +169,17 @@ class WhatsApp {
           }
         }
       })
+      socket.ev.on('messaging-history.set', ({ messages = [] }) => {
+        if (generation !== this.generation || !this.inbox.number || this.isOwner(this.inbox.number)) return
+        try {
+          this.assistant.memory.importMessages(this.assistant.contact, this.inbox.number + '@s.whatsapp.net', messages)
+        } catch {
+          this.assistant.notice = 'Gagal menyimpan riwayat WhatsApp.'
+        }
+      })
       socket.ev.on('messages.upsert', event => {
         if (generation !== this.generation || this.connection !== 'open' || this.isOwner(this.inbox.number)) return
         try {
-          this.drafts.clear()
           for (const item of event.messages) {
             if (item.key?.fromMe && (event.type === 'notify' ||
                 (event.type === 'append' && this.assistant.armed && Number(item.messageTimestamp) * 1000 >= this.assistant.armedAt))) {
@@ -183,6 +188,7 @@ class WhatsApp {
           }
           this.inbox.receive(event, item => this.assistant.receive(item))
         } catch {
+          this.assistant.mode = 'available'
           this.assistant.disarm()
           this.assistant.notice = 'Gagal mencatat pesan. Periksa penyimpanan lokal.'
         }
@@ -200,43 +206,6 @@ class WhatsApp {
       case 'stop':
         this.stop()
         return this.status()
-      case 'source': {
-        const item = this.inbox.source(request.id)
-        return item.text
-      }
-      case 'input': {
-        const item = this.inbox.source(request.id)
-        return { text: item.text }
-      }
-      case 'prepare': {
-        const item = this.inbox.source(request.id)
-        if (typeof request.text !== 'string' || !/^\[Asisten AI\] \S/.test(request.text) ||
-            request.text.length > 1600) {
-          throw new Error('Draf tidak valid.')
-        }
-        for (const draft of this.drafts.values()) {
-          if (draft.id === item.id) this.drafts.delete(draft.token)
-        }
-        const token = randomUUID()
-        this.drafts.set(token, { id: item.id, number: item.key.remoteJid, text: request.text })
-        return { token }
-      }
-      case 'send': {
-        const draft = this.drafts.get(request.token)
-        if (!draft) return Promise.reject(new Error('Draf tidak tersedia atau sudah dikirim.'))
-        if (request.jid != null && request.jid !== draft.number) {
-          return Promise.reject(new Error('Konfirmasi tidak cocok dengan draf.'))
-        }
-        if (request.text != null && request.text !== draft.text) {
-          return Promise.reject(new Error('Konfirmasi tidak cocok dengan draf.'))
-        }
-        const item = this.inbox.source(draft.id)
-        if (this.connection !== 'open' || !this.socket) throw new Error('WhatsApp belum terhubung.')
-        this.drafts.delete(request.token)
-        return this.inbox.send(item, draft.text, this.socket).then(() => {
-          this.assistant.memory.add(this.assistant.contact, 'send:' + item.id, 'asisten', draft.text)
-        })
-      }
     }
     throw new Error('Perintah tidak dikenal.')
 

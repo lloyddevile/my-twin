@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Write},
@@ -101,6 +101,7 @@ impl WhatsApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn private_channel_without_login() {

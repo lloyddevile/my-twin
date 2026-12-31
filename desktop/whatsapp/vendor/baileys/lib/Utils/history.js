@@ -31,6 +31,7 @@ const processHistoryMessage = (item) => {
     switch (item.syncType) {
         case WAProto_1.proto.HistorySync.HistorySyncType.INITIAL_BOOTSTRAP:
         case WAProto_1.proto.HistorySync.HistorySyncType.RECENT:
+        case WAProto_1.proto.HistorySync.HistorySyncType.ON_DEMAND:
         case WAProto_1.proto.HistorySync.HistorySyncType.FULL:
             for (const chat of item.conversations) {
                 contacts.push({ 

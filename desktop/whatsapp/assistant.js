@@ -6,7 +6,7 @@ const media = require('./media')
 const automaticModes = new Set(['busy', 'gaming'])
 const urgent = /darurat|kecelakaan|bunuh diri|tolong segera|putus|rumah sakit|bahaya|sakit|\buang\b|\botp\b|\bpin\b|transfer|mendesak|password|kata sandi/i
 
-// Run the same Rust model and safety checks for simulation and live replies.
+// Run the Rust model and safety checks for local tests and live replies.
 // Pass chat content through stdin, never via process arguments.
 function generate(input, signal) {
   return new Promise((resolve, reject) => {
@@ -32,7 +32,6 @@ class Assistant {
     this.generate = generate
     this.queue = []
     this.memory = new Memory(app.authDir)
-    this.lastSent = new Map()
     this.seen = new Set()
     this.load()
   }
@@ -40,10 +39,10 @@ class Assistant {
   load() {
     this.contact = this.app.inbox.number
       ? this.app.sessionDir.slice(this.app.authDir.length) + ':' + this.app.inbox.number : ''
+    this.historyRequested = false
     this.config = this.memory.profile(this.contact)
     this.mode = 'available'
     this.notice = ''
-    this.lastPoll = Date.now()
     this.ownReplies = new Set()
     this.latency = null
     this.cancel()
@@ -66,26 +65,30 @@ class Assistant {
     }
     clearTimeout(this.timer)
     this.timer = null
-    this.armed = false
     this.armedAt = null
-    this.simulation = false
+  }
+
+  get armed() {
+    return this.armedAt !== null
+  }
+
+  syncMode() {
+    const enabled = automaticModes.has(this.mode) && !sleepTime(this.config) &&
+      this.app.connection === 'open' && this.app.inbox.number && !this.app.isOwner(this.app.inbox.number)
+    if (enabled && !this.armed) this.armedAt = Math.floor(Date.now() / 1000) * 1000
+    if (!enabled && this.armed) this.disarm()
   }
 
   effective() {
-    if (Date.now() - this.lastPoll > 15000) this.disarm()
-    if (sleepTime(this.config)) {
-      this.disarm()
-      return 'sleep'
-    }
-    return this.mode
+    this.syncMode()
+    return sleepTime(this.config) ? 'sleep' : this.mode
   }
 
   status() {
     const mode = this.effective()
     return { mode, base: this.mode, scheduled: mode !== this.mode, armed: this.armed,
-      simulation: this.simulation,
       preview: 'Pesan teks baru diproses Qwen secara berurutan. Tidak ada templat balasan.',
-      canArm: automaticModes.has(mode), memory: this.config.memory, model: this.config.model,
+      memory: this.config.memory, model: this.config.model,
       notice: this.notice, latency: this.latency, version: this.version }
   }
 
@@ -105,7 +108,23 @@ class Assistant {
     this.seen.add(key)
     if (this.seen.size > 2048) this.seen.delete(this.seen.values().next().value)
     this.memory.add(this.contact, item.key.id, 'kontak', item.text)
+    const socket = this.app.socket
+    if (this.config.memory && !this.historyRequested && socket?.fetchMessageHistory &&
+        Number.isFinite(item.timestamp) && !item.kind && Date.now() - item.timestamp < 60000) {
+      this.historyRequested = true
+      const contact = this.contact
+      Promise.resolve().then(() => {
+        if (socket === this.app.socket && contact === this.contact && this.config.memory) {
+          return socket.fetchMessageHistory(100, item.key, item.timestamp)
+        }
+      }).catch(() => {
+        if (contact === this.contact && socket === this.app.socket) {
+          this.notice = 'Riwayat lama belum tersedia. AI memakai konteks lokal.'
+        }
+      })
+    }
     if (urgent.test(item.text)) {
+      this.mode = 'available'
       this.disarm()
       item.reason = 'Pesan penting atau mendesak. Balas sendiri.'
       this.alert(item.reason, true)
@@ -174,18 +193,15 @@ class Assistant {
         this.alert(item.reason, true)
         return
       }
-      if (this.ownReplies.has(reply)) {
-        item.reason = 'Jawaban sama dengan balasan terakhir. Tidak dikirim ulang.'
-        return
-      }
       this.ownReplies.add(reply)
       if (this.ownReplies.size > 10) this.ownReplies.delete(this.ownReplies.values().next().value)
-      this.lastSent.set(this.contact, Date.now())
-      await inbox.send(item, reply, socket, this.simulation)
+      this.notice = ''
+      await inbox.send(item, reply, socket)
       if (current()) this.memory.add(this.contact, 'out:' + item.key.id, 'otomatis', reply)
     } catch {
       if (!current()) return
       if (item.state === 'unknown') {
+        this.mode = 'available'
         this.disarm()
         this.alert(item.reason, true)
       } else if (item.state === 'sent') {
@@ -267,13 +283,18 @@ class Assistant {
         return { number: inbox.number, rows: this.memory.rows(this.contact, 100, data.before),
           summary: this.memory.summary(this.contact), stats: this.memory.stats(this.contact) }
       case 'mode':
+        if (data.number !== inbox.number || data.version !== this.version) throw new Error('Sesi berubah.')
+        if (automaticModes.has(data.mode) && (!inbox.number || this.app.isOwner(inbox.number))) {
+          throw new Error('Masukkan nomor pengirim lain di WhatsApp.')
+        }
         if (!['available', 'busy', 'gaming', 'focus', 'sleep'].includes(data.mode)) throw new Error('Mode tidak valid.')
         this.cancel()
         this.mode = data.mode
         this.notice = ''
         return this.status()
       case 'takeover':
-        this.disarm()
+        this.mode = 'available'
+        this.cancel()
         this.notice = ''
         return this.status()
       case 'job':
@@ -291,24 +312,13 @@ class Assistant {
         this.cancel()
         return this.status()
       case 'save':
+        if (!this.config.memory) this.historyRequested = false
         this.config = this.memory.save(this.contact, data.config)
         this.cancel()
         return this.status()
       case 'clear':
         this.cancel()
         this.memory.clear(data.all === true ? null : this.contact)
-        return this.status()
-      case 'arm':
-        if (this.app.isOwner(inbox.number)) throw new Error('Ganti nomor kontak dengan nomor pengirim lain.')
-        if (!data.number || connection !== 'open' || data.consent !== true || !automaticModes.has(this.effective())) {
-          throw new Error('Periksa koneksi, mode dan persetujuan.')
-        }
-        this.cancel()
-        this.simulation = data.simulation !== false
-        this.lastPoll = Date.now()
-        this.armedAt = Math.floor(Date.now() / 1000) * 1000
-        this.armed = true
-        this.notice = ''
         return this.status()
       case 'simulate':
       case 'analyze':

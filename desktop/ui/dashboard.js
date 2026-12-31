@@ -1,5 +1,3 @@
-const byId = id => document.getElementById(id)
-const api = (op, data = {}) => invoke('assistant', { op, data })
 const modes = { busy: 'Sibuk', available: 'Tersedia', focus: 'Fokus', gaming: 'Gaming', sleep: 'Tidur' }
 const descriptions = {
   history: 'Baca kembali percakapan yang sudah kamu izinkan untuk disimpan.',
@@ -18,7 +16,6 @@ let toastTimer
 let before
 let modeChanging = false
 let mediaBusy = false
-let lastDraftTime = null
 
 function toast(text) {
   clearTimeout(toastTimer)
@@ -37,12 +34,12 @@ function syncControls(state) {
   byId('active-model').textContent = state.model
   byId('mode-title').textContent = state.mode === 'available' ? 'Mode sibuk' : 'Mode ' + modes[state.mode].toLowerCase()
   byId('busy-label').textContent = state.scheduled ? 'Sesuai jadwal' : state.mode === 'available' ? 'Nonaktif' :
-    active && !state.armed ? 'Draf manual' : 'Aktif'
+    active && !state.armed ? 'Menunggu WhatsApp' : state.armed ? 'Otomatis aktif' : 'Aktif'
   const badge = byId('reply-mode')
   badge.hidden = status.connection !== 'open'
   badge.textContent = status.selfContact ? 'Ganti nomor' : state.armed ? 'Otomatis' : 'Manual'
   badge.title = status.selfContact ? 'Atur nomor pengirim' : 'Atur balasan otomatis di halaman Mode'
-  busy.disabled = sending || modeChanging || state.scheduled
+  busy.disabled = configuring || modeChanging || state.scheduled
   byId('alerts').hidden = !state.armed && !state.notice
   byId('notice').textContent = state.armed ? 'Balasan otomatis aktif untuk +' + status.allowedNumber : state.notice
   byId('takeover').textContent = state.armed ? 'Ambil alih' : 'Tutup'
@@ -53,8 +50,6 @@ function syncControls(state) {
   byId('auto-preview').textContent = status.selfContact
     ? 'Buka WhatsApp dan ganti nomor akunmu dengan nomor pengirim lain.'
     : state.preview || 'Pesan teks baru diproses Qwen secara berurutan.'
-  byId('arm').disabled = status.selfContact || state.armed || !byId('auto-consent').checked || status.connection !== 'open'
-  byId('arm').textContent = state.armed ? 'Aktif untuk sesi ini' : 'Aktifkan untuk sesi ini'
 }
 
 async function changeMode(mode) {
@@ -63,10 +58,9 @@ async function changeMode(mode) {
   invalidate()
   refresh()
   try {
-    const data = await api('mode', { mode })
+    const data = await api('mode', { mode, number: status.allowedNumber, version: status.assistant.version })
     status.assistant = data
     if (profile) profile.version = data.version
-    byId('auto-consent').checked = false
   } catch (error) {
     toast(error)
   } finally {
@@ -133,10 +127,10 @@ function drawAnalytics(stats) {
 
 function drawSystem(data) {
   const gb = bytes => (bytes / 1073741824).toFixed(1) + ' GB'
-  const duration = lastDraftTime ?? status.assistant?.latency
+  const duration = status.assistant?.latency
   metrics('resources', {
     CPU: data.cpu + '%', 'RAM terpakai': gb(data.total - data.free),
-    'RAM total': gb(data.total), 'Draf terakhir': duration ? (duration / 1000).toFixed(1) + ' dtk' : '—'
+    'RAM total': gb(data.total), 'Respons terakhir': duration ? (duration / 1000).toFixed(1) + ' dtk' : '—'
   })
   byId('models').replaceChildren(
     element('p', data.online ? 'Ollama aktif · ' + data.models.join(', ') : 'Ollama tidak terhubung', 'bubble'),
@@ -166,7 +160,6 @@ async function openPage(name) {
   if (name === 'home') return
   byId('description').textContent = descriptions[name]
   byId('scope').textContent = 'Memuat…'
-  byId('auto-consent').checked = false
   try {
     const result = await api('profile')
     if (version !== pageVersion) return
@@ -321,42 +314,7 @@ byId('delete-dialog').querySelector('form').onsubmit = event => {
   byId('delete-dialog').close()
   if (event.submitter?.value === 'delete') commit('clear', { all: byId('delete-dialog').dataset.all === 'true' })
 }
-byId('takeover').onclick = async () => {
-  try {
-    status.assistant = await api('takeover')
-    byId('auto-consent').checked = false
-    syncControls(status.assistant)
-  } catch (error) { toast(error) }
-}
-byId('auto-consent').onchange = () => syncControls(status.assistant)
-byId('arm').onclick = () => commit('arm', {
-  consent: byId('auto-consent').checked,
-  simulation: byId('auto-simulation')?.checked !== false
-})
-byId('reply-mode').onclick = () => {
-  if (status.selfContact) {
-    settings.showModal()
-    allowedNumber.select()
-  } else {
-    openPage('modes')
-  }
-}
 byId('open-wa').onclick = () => { openPage('home'); settings.showModal() }
-byId('raw-button').onclick = async () => {
-  const item = selected
-  try {
-    const text = await api('raw', { id: item.id })
-    if (item === selected) {
-      byId('raw-text').textContent = text
-      byId('raw-dialog').showModal()
-    }
-  } catch (error) { toast(error) }
-}
-byId('raw-dialog').onclose = () => { byId('raw-text').textContent = '' }
-byId('speak').onclick = async () => {
-  try { await api('speak', { text: draftOutput.textContent }) } catch (error) { toast(error) }
-}
-
 showOutput()
 updateChart([])
 refresh()

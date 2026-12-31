@@ -13,7 +13,7 @@ const other = '628000000001'
 const jid = number + '@s.whatsapp.net'
 const text = '[Asisten AI] Halo!'
 function event(id = '1', remoteJid = jid) {
-  return { type: 'notify', messages: [{ key: { id, remoteJid, fromMe: false }, message: { conversation: 'Hai' } }] }
+  return { type: 'notify', messages: [{ key: { id, remoteJid, fromMe: false }, messageTimestamp: Math.floor(Date.now() / 1000), message: { conversation: 'Hai' } }] }
 }
 
 function setup(t) {
@@ -83,39 +83,34 @@ test('deduplication, captions, bounded inbox and expired selections', () => {
   assert.throws(() => inbox.source(id))
 })
 
-test('a new message cannot redirect a prepared draft, and send is single-use', async t => {
-  const { app, ev, sent, id } = await connected(t)
-  assert.equal(app.handle({ action: 'source', id }), 'Hai')
-  assert.throws(() => app.handle({ action: 'prepare', id, text: 'Halo!' }))
-  const draft = app.handle({ action: 'prepare', id, text })
-  ev.emit('messages.upsert', event('2'))
-  await assert.rejects(app.handle({ action: 'send', token: 'wrong' }))
-  await assert.rejects(app.handle({ action: 'send', token: draft.token }))
-  assert.deepEqual(sent, [])
-  assert.deepEqual(app.status().messages.map(m => m.state), ['ready', 'ready'])
-})
-
-test('a contact change revokes both pending and in-progress drafts', async t => {
-  const { app, ev, sent, id, dir } = await connected(t)
-  const { token } = app.handle({ action: 'prepare', id, text })
+test('automatic replies require an armed session and a contact change revokes the queue', async t => {
+  const { app, ev, sent, dir } = await connected(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(app.assistant, 'generate', async input => ({ reply: text + ' ' + input.text }))
+  option(app, 'mode', { mode: 'busy' })
+  ev.emit('messages.upsert', incoming('queued', 'Pesan yang menunggu'))
+  assert.equal(app.assistant.queue.length, 1)
   app.start(other)
-  ev.emit('messages.upsert', event())
-  assert.deepEqual(app.status().messages, [])
-  assert.equal(new WhatsApp(dir).status().allowedNumber, other)
-  app.start(number)
-  ev.emit('messages.upsert', event())
-  assert.throws(() => app.handle({ action: 'prepare', id, text }))
-  await assert.rejects(app.handle({ action: 'send', token }))
+  t.mock.timers.tick(2000)
+  await tick()
   assert.deepEqual(sent, [])
+  assert.equal(app.assistant.armed, false)
+  assert.equal(new WhatsApp(dir).status().allowedNumber, other)
 })
 
-test('failed delivery is never retried automatically', async t => {
-  const { app, id } = await connected(t)
-  app.socket.sendMessage = async () => { throw new Error('timeout') }
-  const { token } = app.handle({ action: 'prepare', id, text })
-  await assert.rejects(app.handle({ action: 'send', token }), /Periksa WhatsApp/)
+test('failed delivery is marked unknown and never retried automatically', async t => {
+  const { app, ev, sent } = await connected(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(app.assistant, 'generate', async () => ({ reply: text }))
+  app.socket.sendMessage = async (...args) => { sent.push(args); throw new Error('timeout') }
+  option(app, 'mode', { mode: 'busy' })
+  ev.emit('messages.upsert', incoming('fail', 'Hai'))
+  t.mock.timers.tick(2000)
+  await tick()
+  await tick()
   assert.equal(app.status().messages[0].state, 'unknown')
-  assert.throws(() => app.handle({ action: 'prepare', id, text }))
+  assert.equal(sent.length, 1)
+  assert.equal(app.assistant.armed, false)
 })
 
 test('temporary disconnect clears selection, retry ignores old socket, logout stops reconnect', async t => {
@@ -130,7 +125,7 @@ test('temporary disconnect clears selection, retry ignores old socket, logout st
   current.emit('connection.update', { connection: 'open' })
   ev.emit('messages.upsert', event())
   assert.deepEqual(app.status().messages, [])
-  assert.throws(() => app.handle({ action: 'source', id }))
+  assert.throws(() => app.inbox.source(id))
   current.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 401 } } } })
   assert.equal(app.connection, 'loggedOut')
   assert.equal(app.socket, null)
@@ -189,22 +184,28 @@ function option(app, op, data = {}) {
   return app.handle({ action: 'assistant', op, data: { version: app.assistant.version, number: app.inbox.number, ...data } })
 }
 
-test('profile validation, no storage before consent, retention, isolation and deletion', async t => {
+test('profile validation, memory opt-out, retention, isolation and deletion', async t => {
   const { app, ev } = await connected(t)
+  option(app, 'save', { config: { ...app.assistant.config, memory: false } })
+  option(app, 'clear')
+  ev.emit('messages.upsert', event('ignored'))
   assert.equal(option(app, 'history').rows.length, 0)
   const config = { ...option(app, 'profile').config, memory: true, days: 7, nickname: 'Kak' }
   assert.throws(() => option(app, 'save', { config: { ...config, model: 'model:cloud' } }))
   option(app, 'save', { config })
   ev.emit('messages.upsert', event('a'))
   ev.emit('messages.upsert', event('b'))
-  const [message] = app.status().messages
   const context = app.assistant.memory.context(app.assistant.contact, 'b')
   assert.equal(context, 'kontak: Hai')
-  const { token } = app.handle({ action: 'prepare', id: message.id, text })
-  await app.handle({ action: 'send', token })
-  assert.deepEqual(option(app, 'history').rows.map(r => r.role), ['kontak', 'kontak', 'asisten'])
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(app.assistant, 'generate', async () => ({ reply: text }))
+  option(app, 'mode', { mode: 'busy' })
+  ev.emit('messages.upsert', incoming('auto', 'Pesan setelah diaktifkan'))
+  t.mock.timers.tick(2000)
+  await tick()
+  assert.deepEqual(option(app, 'history').rows.map(r => r.role), ['kontak', 'kontak', 'kontak', 'otomatis'])
   app.start(other)
-  assert.equal(option(app, 'profile').config.memory, false)
+  assert.equal(option(app, 'profile').config.memory, true)
   assert.equal(option(app, 'history').rows.length, 0)
   app.start(number)
   assert.equal(option(app, 'profile').config.nickname, 'Kak')
@@ -212,7 +213,7 @@ test('profile validation, no storage before consent, retention, isolation and de
   mem.setSummary(app.assistant.contact, 'summary', 1)
   mem.db.exec("UPDATE history SET at=1 WHERE ref='a'")
   mem.prune()
-  assert.equal(option(app, 'history').rows.length, 2)
+  assert.equal(option(app, 'history').rows.length, 3)
   assert.equal(option(app, 'history').summary, '')
   option(app, 'save', { config: { ...config, memory: false } })
   assert.equal(mem.context(app.assistant.contact, 'b'), '')
@@ -239,25 +240,20 @@ function incoming(id, body, own = false) {
   return message
 }
 
-test('only explicit consent can arm, no auto for media or complex requests, takeover cancels pending reply', async t => {
+test('busy activates AI, skips media, takeover cancels pending reply', async t => {
   const { app, ev, sent } = await connected(t)
   t.mock.method(app.assistant, 'generate', async input => ({
     reply: '[Asisten AI] Qwen menjawab: ' + input.text
   }))
   option(app, 'save', { config: { ...app.assistant.config, notify: false } })
-  assert.throws(() => option(app, 'arm', { consent: true }))
   option(app, 'mode', { mode: 'busy' })
-  assert.throws(() => option(app, 'arm', { consent: false }))
-  assert.throws(() => option(app, 'arm', { number: other, consent: true }))
-  option(app, 'arm', { consent: true })
   ev.emit('messages.upsert', incoming('2', 'Apa kabar?'))
   assert.ok(app.assistant.timer)
   const audio = incoming('3', '')
   audio.messages[0].message = { audioMessage: { seconds: 10 } }
   ev.emit('messages.upsert', audio)
   assert.equal(app.status().messages[0].kind, 'audio')
-  assert.throws(() => app.assistant.input(app.status().messages[0].id))
-  option(app, 'arm', { consent: true })
+  assert.equal(app.inbox.source(app.status().messages[0].id).kind, 'audio')
   ev.emit('messages.upsert', incoming('4', 'Hai!'))
   assert.ok(app.assistant.timer)
   ev.emit('messages.upsert', incoming('5', 'Aku sudah kembali', true))
@@ -265,35 +261,28 @@ test('only explicit consent can arm, no auto for media or complex requests, take
   assert.equal(app.assistant.timer, null)
   assert.equal(app.assistant.mode, 'available')
   option(app, 'mode', { mode: 'gaming' })
-  option(app, 'arm', { consent: true })
   ev.emit('messages.upsert', incoming('6', 'Ini darurat!'))
   assert.ok(!app.assistant.armed)
   assert.match(app.assistant.notice, /penting/)
   assert.equal(sent.length, 0)
 })
 
-test('single labeled auto response, throttle and duplicate protection', async t => {
+test('automatic AI reply is sent once after a short queue delay', async t => {
   const { app, ev, sent } = await connected(t)
   t.mock.timers.enable({ apis: ['setTimeout'] })
   t.mock.method(app.assistant, 'generate', async input => ({
     reply: '[Asisten AI] Jawaban untuk ' + input.text
   }))
   option(app, 'mode', { mode: 'gaming' })
-  option(app, 'arm', { consent: true, simulation: true })
   ev.emit('messages.upsert', incoming('2', 'Lagi sibuk?'))
-  t.mock.timers.tick(7999)
+  t.mock.timers.tick(1999)
   assert.equal(sent.length, 0)
   t.mock.timers.tick(1)
   await tick()
-  assert.equal(sent.length, 0)
-  assert.equal(app.status().messages[0].reason, 'Simulasi: balasan tidak dikirim ke WhatsApp.')
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0][0], jid)
   assert.match(app.status().messages[0].reply, /^\[Asisten AI\]/)
-  ev.emit('messages.upsert', incoming('2', 'Lagi sibuk?'))
-  ev.emit('messages.upsert', incoming('3', 'Halo'))
-  t.mock.timers.tick(9000)
-  assert.equal(sent.length, 0)
-  app.start(other)
-  assert.equal(app.assistant.armed, false)
+  assert.equal(app.status().messages[0].state, 'sent')
 })
 
 test('summary requires explicit review, stale summaries cannot restore erased data', async t => {
@@ -328,25 +317,22 @@ test('media is opt-in, raw result is preserved and cannot cross contacts', async
   await tick()
   assert.equal(option(app, 'job', { job }).result, 'Ini dia\nRumah')
   assert.equal(option(app, 'raw', { id }), 'A house')
-  assert.equal(app.handle({ action: 'input', id }).text, 'Ini dia\nRumah')
+  assert.equal(app.inbox.source(id).text, 'Ini dia\nRumah')
   app.start(other)
   assert.throws(() => option(app, 'job', { job }))
   assert.throws(() => option(app, 'raw', { id }))
 })
 
-test('unresponsive UI or new settings revoke automatic sends', async t => {
+test('turning busy off cancels pending replies', async t => {
   const { app, ev, sent } = await connected(t)
   t.mock.timers.enable({ apis: ['setTimeout'] })
   option(app, 'mode', { mode: 'busy' })
-  option(app, 'arm', { consent: true })
   ev.emit('messages.upsert', incoming('fresh', 'Hai'))
-  app.assistant.lastPoll = Date.now() - 20000
+  option(app, 'mode', { mode: 'available' })
   t.mock.timers.tick(9000)
   assert.equal(sent.length, 0)
   assert.equal(app.assistant.armed, false)
-  const old = app.assistant.version
   option(app, 'mode', { mode: 'focus' })
-  assert.throws(() => option(app, 'arm', { version: old, consent: true }))
 })
 
 test('startup waits for initial pairing and ignores an incomplete login', async t => {
@@ -428,8 +414,7 @@ test('own login number is flagged after pairing and corrected without reconnecti
   socket.user = { id: number + ':7@s.whatsapp.net' }
   socket.ev.emit('connection.update', { connection: 'open' })
   assert.equal(app.status().selfContact, true)
-  option(app, 'mode', { mode: 'busy' })
-  assert.throws(() => option(app, 'arm', { consent: true }), /pengirim/)
+  assert.throws(() => option(app, 'mode', { mode: 'busy' }), /pengirim/)
   socket.ev.emit('messages.upsert', event('ignored', other + '@s.whatsapp.net'))
   assert.equal(app.status().messages.length, 0)
   assert.equal(app.start(other).selfContact, false)
@@ -442,4 +427,44 @@ test('own login number is flagged after pairing and corrected without reconnecti
   socket.ev.emit('messages.upsert', event('accepted', other + '@s.whatsapp.net'))
   assert.equal(app.status().messages.length, 1)
   assert.deepEqual(sent, [])
+})
+
+test('busy alone answers consecutive questions without UI polling', async t => {
+  const { app, ev, sent } = await connected(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  app.assistant.generate = async input => ({ reply: '[Asisten AI] ' + input.text })
+  assert.ok(option(app, 'mode', { mode: 'busy' }).armed)
+  for (const body of ['Apa kabar?', 'Lagi apa?', 'Lagi apa?']) {
+    ev.emit('messages.upsert', incoming(body, body))
+  }
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(2000)
+    await tick()
+  }
+  assert.deepEqual(sent.map(call => call[1].text), ['[Asisten AI] Apa kabar?', '[Asisten AI] Lagi apa?'])
+})
+
+test('history is context only, ordered by message time and isolated by number', async t => {
+  const { app, ev, sent } = await connected(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const fetch = app.socket.fetchMessageHistory = t.mock.fn(async () => {})
+  let context
+  app.assistant.generate = async input => { context = input.context; return { reply: text } }
+  option(app, 'mode', { mode: 'busy' })
+  ev.emit('messages.upsert', incoming('live', 'Bagaimana?'))
+  await tick()
+  assert.equal(fetch.mock.callCount(), 1)
+  const old = incoming('old', 'Biasanya pakai sapaan bro', true).messages[0]
+  old.messageTimestamp -= 86400
+  const foreign = event('foreign', other + '@s.whatsapp.net').messages[0]
+  foreign.messageTimestamp -= 3600
+  ev.emit('messaging-history.set', { messages: [foreign, old, old] })
+  t.mock.timers.tick(2000)
+  await tick()
+  assert.match(context, /pemilik: Biasanya pakai sapaan bro/)
+  assert.deepEqual(option(app, 'history').rows.map(r => r.ref), ['old', '1', 'live', 'out:live'])
+  assert.equal(sent.length, 1)
+  option(app, 'clear')
+  ev.emit('messaging-history.set', { messages: [old] })
+  assert.equal(option(app, 'history').rows.length, 0)
 })

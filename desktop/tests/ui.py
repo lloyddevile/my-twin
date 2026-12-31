@@ -15,38 +15,40 @@ html = (root / 'ui/index.html').read_text().replace(
 ).replace('<script src="app.js"></script>', '''
 <script src="mock.js"></script>
 <script src="app.js"></script>
-<script src="dashboard.js"></script>
-<script src="test.js"></script>''')
+''').replace('</body>', '<script src="test.js"></script></body>')
 
 mock = """
-const fixture = { connection: 'idle', allowedNumber: '', messages: [] }
-fixture.assistant = { mode:'available', version:'1', model:'qwen2.5:1.5b' }
-const sent = []
-let resumeDraft
+const fixture = {
+  connection: 'idle', allowedNumber: '', messages: [], selfContact: false,
+  assistant: { mode:'available', version:'1', model:'qwen2.5:1.5b', armed:false, preview:'Pesan teks diproses otomatis.' }
+}
 window.__TAURI__ = { core: { async invoke(command, args) {
   if (command === 'assistant') {
     if (args.op === 'mode') {
       fixture.assistant.mode = args.data.mode
+      fixture.assistant.armed = ['busy','gaming'].includes(args.data.mode)
+      fixture.assistant.version = String(Number(fixture.assistant.version) + 1)
       return {...fixture.assistant}
     }
-    if (args.op === 'profile') return { ...fixture.assistant, number: fixture.allowedNumber, config:{ days:7, tone:'santai', start:'22:00', end:'06:00', minutes:15, length:'singkat', emoji:'sesekali', nickname:'', facts:'', preferences:'', model:'qwen2.5:1.5b', vision:'moondream:latest' } }
-    if (args.op === 'monitor') return { total: 1000, free: 300, models: [], running: [] }
-    if (args.op === 'history') return { number: fixture.allowedNumber, rows:[], stats:[] }
+    if (args.op === 'takeover') {
+      fixture.assistant.armed = false
+      fixture.assistant.notice = 'Kendali manual aktif.'
+      return {...fixture.assistant}
+    }
+    if (args.op === 'profile') return { ...fixture.assistant, number: fixture.allowedNumber, config:{ memory:false, days:7, tone:'santai', start:'22:00', end:'06:00', schedule:false, seconds:2, length:'singkat', emoji:'sesekali', nickname:'', facts:'', preferences:'', model:'qwen2.5:1.5b', vision:'moondream:latest', notify:true } }
+    if (args.op === 'monitor') return { online:true, total:1000, free:300, models:[], running:[], whisper:false }
+    if (args.op === 'history') return { number:fixture.allowedNumber, rows:[], stats:[], summary:'' }
+    if (args.op === 'simulate') return 'job1'
+    if (args.op === 'job') return { id:'job1', done:true, result:'[Asisten AI] Hasil uji lokal.' }
+    if (args.op === 'speak' || args.op === 'raw') return 'ok'
+    if (args.op === 'save' || args.op === 'clear' || args.op === 'review') return {...fixture.assistant}
     throw Error(args.op)
   }
   if (command === 'whatsapp_start') {
     fixture.connection = 'open'
     fixture.allowedNumber = args.number
-    fixture.messages = [{id: 'first', text: 'Halo', state: 'ready'}]
-  } else if (command === 'whatsapp_draft') {
-    if (args.id !== 'first') throw Error('wrong source')
-    if (window.delayDraft) await new Promise(resolve => { resumeDraft = resolve })
-    return {id: args.id, number: fixture.allowedNumber, text: '[Asisten AI] Hai!', token: 'once'}
-  } else if (command === 'draft') {
-    return '[Asisten AI] Simulasi'
-  } else if (command === 'whatsapp_send') {
-    sent.push(args)
-    fixture.messages.find(m => m.id === 'first').state = 'sent'
+    fixture.selfContact = false
+    fixture.messages = [{id:'first', text:'Halo', state:'ready', kind:null, analyzed:false, reason:'Menunggu AI…'}]
   } else if (command === 'whatsapp_stop') {
     fixture.messages = []
     fixture.connection = 'idle'
@@ -58,7 +60,7 @@ window.__TAURI__ = { core: { async invoke(command, args) {
 test = """
 async function runTest() {
   function check(ok, label) { if (!ok) throw Error(label) }
-  const tick = () => new Promise(resolve => setTimeout(resolve, 20))
+  const tick = () => new Promise(resolve => setTimeout(resolve, 25))
   const get = id => document.getElementById(id)
   await tick()
   const chartBounds = document.querySelector('.chart').getBoundingClientRect()
@@ -73,92 +75,36 @@ async function runTest() {
   get('guide-button').click()
   check(get('guide').open, 'guide')
   get('guide').querySelector('[data-close]').click()
-  get('simulate').click()
-  check(messageInput.value && whatsappSend.disabled, 'sample')
-  get('reset-button').click()
-  check(!messageInput.value, 'clear')
+  check(!get('draft-button') && !get('send-confirm') && !get('whatsapp-send'), 'no draft workflow')
   get('settings-button').click()
-  check(get('settings').open, 'settings')
-  fixture.selfContact = true
-  fixture.connection = 'open'
-  fixture.allowedNumber = '628000000009'
-  await syncWhatsapp()
-  check(!get('self-warning').hidden && get('reply-mode').textContent === 'Ganti nomor', 'own number warning')
-  get('settings').querySelector('[data-close]').click()
-  await tick()
-  get('reply-mode').click()
-  check(get('settings').open, 'fix contact')
-  fixture.selfContact = false
   allowedNumber.value = '628000000000'
-  whatsappStart.click()
+  whatsappForm.dispatchEvent(new Event('submit', {bubbles:true, cancelable:true}))
   await tick()
+  check(status.connection === 'open' && status.allowedNumber === '628000000000', 'WhatsApp session')
   get('settings').querySelector('[data-close]').click()
-  check(get('self-warning').hidden && get('reply-mode').textContent === 'Manual', 'manual by default')
-  check(get('total').textContent === '1', 'total')
-  check(document.querySelector('[data-kind=ready] b').textContent === '1', 'ready count')
+  check(!get('arm') && !get('auto-consent'), 'single switch')
   busy.click()
   await tick()
-  const choose = () => document.querySelector('[data-id="first"]').click()
-  choose()
-  check(messageInput.value === 'Halo', 'select')
-  draftButton.click()
-  await tick()
-  whatsappSend.click()
-  check(sendConfirm.open && get('recipient').textContent === '+628000000000', 'recipient')
-  check(get('preview').textContent === '[Asisten AI] Hai!', 'preview')
-  fixture.messages.unshift({ id: 'new', text: 'Baru', state: 'ready' })
+  check(status.assistant.armed, 'busy activates AI ' + get('feedback').textContent)
+  const card = document.querySelector('[data-id="first"]')
+  card.click()
+  check(status.assistant.armed && messageInput.value === 'Halo', 'viewing does not take over')
+  fixture.messages[0].state = 'sent'
+  fixture.messages[0].reply = '[Asisten AI] Hai!'
+  fixture.messages[0].reason = 'Balasan AI terkirim'
   await syncWhatsapp()
-  check(get('original').textContent === 'Halo' && sendConfirm.open, 'stable confirmation')
-  sendConfirm.querySelector('[value=cancel]').click()
-  check(!sent.length && !sendConfirm.open, 'cancel')
-  whatsappSend.click()
-  sendConfirm.close()
-  check(!sent.length, 'dismiss')
-  busy.click()
+  check(get('reply-output').textContent === '[Asisten AI] Hai!', 'sent AI reply is displayed')
+  get('takeover').click()
   await tick()
-  check(whatsappSend.disabled, 'busy off')
-  busy.click()
-  await tick()
-  draftButton.click()
-  await tick()
-  messageInput.value = 'Contoh'
-  messageInput.dispatchEvent(new Event('input'))
-  draftButton.click()
-  await tick()
-  check(whatsappSend.disabled && draftOutput.textContent.includes('Simulasi'), 'manual')
-  choose()
-  draftButton.click()
-  await tick()
-  whatsappSend.click()
-  fixture.connection = 'retry'
-  await syncWhatsapp()
-  check(!sendConfirm.open && whatsappSend.disabled && !sent.length, 'connection lost')
-  fixture.connection = 'open'
-  await syncWhatsapp()
-  choose()
-  window.delayDraft = true
-  draftButton.click()
-  await tick()
-  allowedNumber.value = '628000000001'
-  allowedNumber.dispatchEvent(new Event('input'))
-  resumeDraft()
-  await tick()
-  check(whatsappSend.disabled && !draftOutput.textContent.includes('Hai!'), 'stale response')
-  allowedNumber.value = fixture.allowedNumber
-  allowedNumber.dispatchEvent(new Event('input'))
-  window.delayDraft = false
-  choose()
-  draftButton.click()
-  await tick()
-  whatsappSend.click()
-  get('confirm-send').click()
-  await tick()
-  check(JSON.stringify(sent) === '[{"token":"once"}]' && whatsappSend.disabled, 'single send')
-  check(document.querySelector('[data-kind=sent] b').textContent === '1', 'sent count')
+  check(!status.assistant.armed, 'manual takeover')
+  get('simulate').click()
+  check(get('simulation-dialog').open, 'local test dialog')
+  get('simulation-input').value = 'Apa kabar?'
+  get('run-simulation').click()
+  await new Promise(resolve => setTimeout(resolve, 850))
+  check(get('simulation-result').textContent.includes('Hasil uji'), 'local simulation response')
+  get('simulation-dialog').close()
   get('settings-button').click()
-  stopButton.click()
-  await tick()
-  check(!whatsappInbox.querySelector('button') && stopButton.hidden, 'stop')
   fixture.connection = 'qr'
   fixture.qrDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
   await syncWhatsapp()
@@ -180,8 +126,7 @@ with TemporaryDirectory() as tmp:
     for asset in (root / 'ui').iterdir():
         if asset.suffix in ('.css', '.svg', '.js'):
             (folder / asset.name).write_bytes(asset.read_bytes())
-    for name, content in [('index.html', html), ('mock.js', mock), ('test.js', test),
-                          ('app.js', (root / 'ui/app.js').read_text())]:
+    for name, content in [('index.html', html), ('mock.js', mock), ('test.js', test)]:
         (folder / name).write_text(content)
     window = Gtk.Window()
     view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
@@ -190,7 +135,7 @@ with TemporaryDirectory() as tmp:
     window.show_all()
     view.connect('notify::title', changed)
     view.load_uri((folder / 'index.html').as_uri())
-    GLib.timeout_add_seconds(12, Gtk.main_quit)
+    GLib.timeout_add_seconds(15, Gtk.main_quit)
     Gtk.main()
     window.destroy()
 print(result)

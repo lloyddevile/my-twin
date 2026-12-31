@@ -45,14 +45,14 @@
   <div class="sheet">
     <section id="history" hidden>
       <h3>Riwayat tersimpan</h3>
-      <p class="hint">Pesan baru disimpan hanya ketika memori aktif. Isi percakapan tetap di perangkat ini.</p>
+      <p class="hint">Saat memori aktif, pesan baru dan riwayat yang tersedia dari WhatsApp disimpan sesuai masa simpan. Isi percakapan tetap di perangkat ini.</p>
       <div id="timeline"></div>
       <button class="primary secondary" id="older">Muat lebih lama</button>
     </section>
     <section id="memory" hidden>
       <form data-config>
-        <label class="check"><input name="memory" type="checkbox"> Kontak ini setuju riwayat teks disimpan dan dipakai sebagai konteks AI.</label>
-        <p class="hint">SQLite lokal tanpa enkripsi tambahan. Menonaktifkan memori menghentikan pencatatan dan penggunaan konteks. Riwayat lama tetap ada sampai dihapus atau kedaluwarsa.</p>
+        <label class="check"><input name="memory" type="checkbox"> Gunakan riwayat chat dan contoh gaya bahasaku untuk balasan AI.</label>
+        <p class="hint">MyTwin meminta hingga 100 pesan sebelumnya saat pesan teks baru pertama masuk. Data tersimpan di SQLite lokal tanpa enkripsi tambahan. Menonaktifkan memori menghentikan pencatatan dan penggunaan konteks. Riwayat lama tetap ada sampai dihapus atau kedaluwarsa.</p>
         <label>Simpan selama<select name="days"><option value="1">1 hari</option><option value="7">7 hari</option><option value="30">30 hari</option><option value="90">90 hari</option></select></label>
         <button class="primary">Simpan pengaturan memori</button>
       </form>
@@ -69,7 +69,7 @@
     <section id="style" hidden>
       <form data-config>
         <div class="pair"><label>Nada bicara<select name="tone"><option>santai</option><option>hangat</option><option>formal</option></select></label>
-        <label>Panjang draf<select name="length"><option>singkat</option><option>sedang</option><option>panjang</option></select></label></div>
+        <label>Panjang balasan<select name="length"><option>singkat</option><option>sedang</option><option>panjang</option></select></label></div>
         <div class="pair"><label>Sapaan<input name="nickname" maxlength="40" placeholder="Contoh: Kak"></label>
         <label>Emoji<select name="emoji"><option>tanpa emoji</option><option>sesekali</option><option>sering</option></select></label></div>
         <label>Preferensi komunikasi<textarea name="preferences" maxlength="240" placeholder="Gunakan aku dan kamu. Hindari singkatan."></textarea></label>
@@ -81,10 +81,10 @@
       <h3>Aktivitas saat ini</h3>
       <div id="mode-options">
         <button data-mode="available">Tersedia<small>Balas sendiri</small></button>
-        <button data-mode="busy">Sibuk<small>Bantuan draf</small></button>
+        <button data-mode="busy">Sibuk<small>Jawab otomatis</small></button>
         <button data-mode="focus">Fokus<small>Hanya pemberitahuan penting</small></button>
         <button data-mode="sleep">Tidur<small>Jeda bantuan</small></button>
-        <button data-mode="gaming">Gaming<small>Draf saat bermain</small></button>
+        <button data-mode="gaming">Gaming<small>Jawab otomatis</small></button>
       </div>
       <form data-config>
         <label class="check"><input type="checkbox" name="schedule"> Jadwalkan tidur setiap hari (waktu lokal)</label>
@@ -93,11 +93,9 @@
         <button class="primary">Simpan jadwal dan jeda</button>
       </form>
       <h3>Balasan otomatis</h3>
-      <p class="hint">Pesan teks baru diproses Qwen secara berurutan. Koneksi terputus atau pergantian mode mematikannya.</p>
+      <p class="hint">Pesan teks baru diproses Qwen secara berurutan. Setelah koneksi pulih, AI kembali mengikuti mode aktif.</p>
       <p id="auto-preview" class="bubble"></p>
-      <label class="check"><input id="auto-consent" type="checkbox"> Kontak ini setuju menerima balasan otomatis dengan label AI.</label>
-      <label class="check"><input id="auto-simulation" type="checkbox" checked> Simulasi saja — AI membuat dan mencatat balasan tanpa mengirim ke WhatsApp.</label>
-      <button class="primary" id="arm" disabled>Aktifkan untuk sesi ini</button>
+      <p class="hint">Mode Sibuk dan Gaming langsung mengaktifkan AI untuk nomor yang dipilih.</p>
     </section>
     <section id="analytics" hidden>
       <h3>Aktivitas sesi</h3>
@@ -116,14 +114,14 @@
         <button class="primary">Simpan pengaturan</button>
       </form>
       <h3>Media dan privasi</h3>
-      <p class="hint">Klik kartu media di kotak masuk untuk memprosesnya secara lokal. Batas 16 MB dan 2 menit. Whisper mentranskripsi suara, model visual mendeskripsikan foto atau tiga cuplikan video. Hasil mungkin dalam bahasa Inggris. Periksa sebelum membuat draf. Audio dan gambar tidak dimasukkan ke riwayat.</p>
+      <p class="hint">Klik media di kotak masuk untuk analisis lokal. Batas 16 MB dan 2 menit. Whisper mentranskripsi suara, model visual mendeskripsikan foto atau tiga cuplikan video. Hasil mungkin dalam bahasa Inggris. Media tidak dibalas otomatis.</p>
     </section>
     <section id="system" hidden>
       <h3>Perangkat</h3>
       <div class="metrics" id="resources"></div>
       <h3>Ollama dan Whisper</h3>
       <div id="models"></div>
-      <p class="hint">Sampel sistem diperbarui tiap 5 detik. Durasi draf terakhir mencakup waktu pemuatan model.</p>
+      <p class="hint">Sampel sistem diperbarui tiap 5 detik. Durasi terakhir mencakup waktu pemuatan model.</p>
     </section>
   </div>
 </div>
@@ -154,7 +152,7 @@
       </label>
       <button class="tile purple" id="simulate">
         <i><svg><use href="#spark"/></svg></i>
-        <span>Simulasi<small>Coba pesan contoh</small></span>
+        <span>Uji jawaban<small>Tanpa kirim ke WhatsApp</small></span>
         <svg class="chat-art" viewBox="0 0 88 78" aria-hidden="true">
           <g transform="rotate(-12 35 26)"><path fill="#fafafa" d="M14 8h45q8 0 8 8v17q0 8-8 8H32L17 52l2-11h-5q-8 0-8-8V16q0-8 8-8"/><path stroke="#1a191a" stroke-width="5" stroke-linecap="round" d="M21 24h1m9 0h1m9 0h1"/></g>
           <g transform="rotate(9 55 55)"><path fill="#171617" d="M37 32h38q7 0 7 7v15q0 7-7 7h-4l2 10-14-10H37q-8 0-8-7V39q0-7 8-7"/><path fill="#d7ff4f" d="M55 55 47 47a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/></g>
@@ -170,24 +168,19 @@
   </section>
 
   <section class="panel studio">
-    <header><h2>Ruang balas</h2><button class="circle" id="reset-button" aria-label="Kosongkan pesan dan draf" title="Kosongkan pesan dan draf"><svg><use href="#reset"/></svg></button></header>
-    <form id="draft-form">
+    <header><h2>Balasan AI</h2><button class="circle" id="reset-button" aria-label="Tampilkan pesan terbaru" title="Tampilkan pesan terbaru"><svg><use href="#reset"/></svg></button></header>
       <div class="note">
-        <label for="msg">Pesan masuk</label>
+        <label for="msg">Pesan terbaru</label>
         <svg class="smile" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#faf9f4"/><path stroke="#191819" fill="none" stroke-width="4" stroke-linecap="round" d="M25 17v10m14-10v10M15 35c6 17 29 17 34 0"/></svg>
-        <textarea id="msg" maxlength="1000" placeholder="Tulis pesan atau pilih dari kotak masuk…" aria-describedby="message-help"></textarea>
-        <span id="char-count">0 / 1000</span>
+        <textarea id="msg" readonly placeholder="Pesan baru akan muncul di sini…" aria-describedby="message-help"></textarea>
+        <span id="message-help">Pesan teks baru diproses otomatis saat fitur ini aktif.</span>
       </div>
       <button type="button" id="raw-button" hidden>Lihat hasil media asli</button>
-      <p class="hint" id="message-help"></p>
-      <button class="primary" id="draft-button" disabled><svg><use href="#spark"/></svg><span>Buat draf</span></button>
-    </form>
     <div class="result">
-      <header><h3>Draf balasan</h3><button id="speak" hidden>Bacakan</button></header>
-      <output id="draft-output" aria-live="polite" data-empty="true">Aktifkan mode sibuk dan masukkan pesan.</output>
+      <header><h3>Status balasan</h3><button id="speak" hidden>Bacakan</button></header>
+      <output id="reply-output" aria-live="polite" data-empty="true">Pilih mode Sibuk atau Gaming untuk mulai.</output>
       <img src="cat.svg" alt="">
     </div>
-    <button class="primary" id="whatsapp-send" disabled><svg><use href="#plane"/></svg>Tinjau dan kirim</button>
   </section>
 
   <section class="panel activity">
@@ -223,24 +216,19 @@
 <dialog id="guide" aria-labelledby="guide-title">
   <header><h2 id="guide-title">Cara pakai MyTwin</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header>
   <ol>
-    <li>Buka <b>WhatsApp</b>, masukkan nomor kontak yang setuju pesannya diproses AI, lalu mulai dan pindai QR jika diminta. Saat dibuka kembali, MyTwin memakai sesi yang tersimpan.</li>
-    <li>Pilih pesan dari <b>Kotak masuk</b>. Untuk mencoba tanpa mengirim, pilih <b>Simulasi</b>.</li>
-    <li>Aktifkan <b>Mode sibuk</b> dan pilih <b>Buat draf</b>. Jika pesan mendesak atau sensitif, balas sendiri.</li>
-    <li>Pilih <b>Tinjau dan kirim</b>. Periksa penerima dan isi pesan sebelum mengonfirmasi. Label [Asisten AI] ikut dikirim.</li>
+    <li>Buka <b>WhatsApp</b>, masukkan nomor pengirim yang diizinkan, lalu mulai dan pindai QR jika diminta. Saat dibuka kembali, MyTwin memakai sesi yang tersimpan.</li>
+    <li>Pilih <b>Mode sibuk</b> atau <b>Gaming</b>. AI langsung mengambil alih.</li>
+    <li>Pesan teks baru dari nomor yang dipilih dijawab otomatis. Media dilewati. Pesan mendesak atau balasan dari perangkatmu menghentikan balasan otomatis.</li>
+    <li>Gunakan <b>Uji jawaban</b> untuk mencoba model lokal tanpa mengirim. Balasan ke WhatsApp diberi label [Asisten AI].</li>
   </ol>
   <p class="hint">Aktivitas menghitung hingga 50 pesan dalam sesi ini. Memutus koneksi atau mengganti kontak mengosongkan daftar.</p>
 </dialog>
-<dialog id="send-confirm" aria-labelledby="send-title">
-  <form method="dialog">
-    <h2 id="send-title">Kirim draf ini?</h2>
-    <p>Tujuan WhatsApp <strong id="recipient"></strong></p>
-    <p class="hint">Pesan masuk</p><p class="preview" id="original"></p>
-    <p class="hint">Balasan yang akan dikirim</p><p class="preview" id="preview"></p>
-    <div class="dialog-actions">
-      <button class="primary secondary" value="cancel" autofocus>Batal</button>
-      <button class="primary" id="confirm-send" value="send">Kirim sekarang</button>
-    </div>
-  </form>
+<dialog id="simulation-dialog" aria-labelledby="simulation-title">
+  <header><h2 id="simulation-title">Uji jawaban lokal</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header>
+  <label for="simulation-input">Contoh pesan</label>
+  <textarea id="simulation-input" maxlength="2000" placeholder="Tulis pesan untuk diuji"></textarea>
+  <button class="primary" id="run-simulation">Jalankan uji</button>
+  <p id="simulation-result" class="bubble" aria-live="polite"></p>
 </dialog>
 <script src="app.js"></script>
 <script src="dashboard.js"></script>

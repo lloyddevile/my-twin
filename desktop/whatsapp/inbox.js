@@ -51,19 +51,13 @@ class Inbox {
     return item
   }
 
-  async send(item, text, socket, simulation = false) {
+  async send(item, text, socket) {
     if (this.source(item.id) !== item || !/^\[Asisten AI\] \S/.test(text)) {
       throw new Error('Jawaban tidak valid.')
     }
     item.state = 'sending'
     item.reason = 'Mengirim ke WhatsApp…'
     try {
-      if (simulation) {
-        item.state = 'simulated'
-        item.reply = text
-        item.reason = 'Simulasi: balasan tidak dikirim ke WhatsApp.'
-        return
-      }
       await socket.sendMessage(item.key.remoteJid, { text })
       item.state = 'sent'
       item.reply = text
