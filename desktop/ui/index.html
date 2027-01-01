@@ -142,11 +142,14 @@
     </section>
     <section id="style" hidden>
       <form data-config>
+        <label>Hubungan dengan kontak<select name="relationship"><option>umum</option><option>pacar</option><option>keluarga</option><option>teman</option><option>dosen</option><option>anggota komisariat</option></select></label>
+        <p class="hint">Hubungan memengaruhi nada, bukan akses ke profil pribadi. Dosen menggunakan arahan formal.</p>
         <div class="pair"><label>Nada bicara<select name="tone"><option>santai</option><option>hangat</option><option>formal</option></select></label>
         <label>Panjang balasan<select name="length"><option>singkat</option><option>sedang</option><option>panjang</option></select></label></div>
         <div class="pair"><label>Sapaan<input name="nickname" maxlength="40" placeholder="Contoh: Kak"></label>
         <label>Emoji<select name="emoji"><option>tanpa emoji</option><option>sesekali</option><option>sering</option></select></label></div>
         <label>Preferensi komunikasi<textarea name="preferences" maxlength="240" placeholder="Gunakan aku dan kamu. Hindari singkatan."></textarea></label>
+        <label>Contoh gaya dari latihan<textarea name="example" maxlength="240" placeholder="Contoh balasanmu untuk kontak ini. Kosongkan untuk menghapus."></textarea></label>
         <label>Fakta yang boleh disebut<textarea name="facts" maxlength="240" placeholder="Hanya informasi yang boleh diketahui kontak ini."></textarea></label>
         <button class="primary">Simpan gaya balas</button>
       </form>
@@ -159,8 +162,14 @@
         <button data-mode="focus">Fokus<small>Hanya pemberitahuan penting</small></button>
         <button data-mode="sleep">Tidur<small>Jeda bantuan</small></button>
         <button data-mode="gaming">Gaming<small>Jawab otomatis</small></button>
+        <button data-mode="smart">Jadwal pintar<small>Ikuti jadwal tersimpan</small></button>
       </div>
       <form data-config>
+        <h3>Jadwal pintar</h3>
+        <div class="pair"><label>Hari<select name="period"><option>hari kerja</option><option>akhir pekan</option><option>setiap hari</option></select></label>
+        <label>Aktivitas<select name="activity"><option value="focus">Fokus · jeda</option><option value="busy">Sibuk · otomatis</option><option value="gaming">Gaming · otomatis</option></select></label></div>
+        <div class="pair"><label>Mulai aktivitas<input type="time" name="from" required></label><label>Selesai<input type="time" name="until" required></label></div>
+        <p class="hint">Simpan lalu pilih Jadwal pintar. Di luar jam aktivitas kamu membalas sendiri. Jadwal tidur selalu diutamakan. Ambil alih untuk membatalkan.</p>
         <label class="check"><input type="checkbox" name="schedule"> Jadwalkan tidur setiap hari (waktu lokal)</label>
         <div class="pair"><label>Mulai<input type="time" name="start" required></label><label>Bangun<input type="time" name="end" required></label></div>
         <label>Jeda antrean balasan otomatis<select name="seconds"><option value="2">2 detik</option><option value="5">5 detik</option><option value="10">10 detik</option><option value="30">30 detik</option></select></label>
