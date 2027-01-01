@@ -205,11 +205,37 @@ class WhatsApp {
       await this.saving
       const { state, saveCreds } = await this.baileys.useMultiFileAuthState(this.sessionDir)
       if (generation !== this.generation) return
-      const { version } = await this.baileys.fetchLatestBaileysVersion({ signal: AbortSignal.timeout(10000) })
-      if (generation !== this.generation) return
-      const socket = this.baileys.makeWASocket({ auth: state, version, printQRInTerminal: false })
+      // Use the protocol version shipped with this release, not a moving Web build.
+      const logger = this.baileys.DEFAULT_CONNECTION_CONFIG?.logger.child({}, { level: 'silent' })
+      const socket = this.baileys.makeWASocket({
+        auth: state, logger, markOnlineOnConnect: false, emitOwnEvents: false,
+        syncFullHistory: false
+      })
       this.socket = socket
       let lastQr
+      let pairingRequested = false
+      const requestPairing = async () => {
+        if (generation !== this.generation || pairingRequested || !this.pairingNumber ||
+            state.creds?.registered || typeof socket.requestPairingCode !== 'function') return
+        pairingRequested = true
+        try {
+          const code = await socket.requestPairingCode(this.pairingNumber)
+          if (generation !== this.generation) return
+          this.pairingCode = String(code || '').trim()
+          this.connection = 'pairing'
+          fs.writeFileSync(this.pairingFile, this.pairingNumber, { mode: 0o600 })
+          persist()
+        } catch {
+          if (generation === this.generation) {
+            pairingRequested = false
+            this.pairingNumber = ''
+            this.stop('error')
+          }
+        }
+      }
+      if (this.pairingNumber && !state.creds?.registered) {
+        setTimeout(requestPairing, 1500).unref?.()
+      }
       const persist = () => {
         if (generation !== this.generation) return
         this.saving = this.saving.then(saveCreds).catch(() => {
@@ -235,10 +261,19 @@ class WhatsApp {
           persist()
           this.attempt = 0
           this.connection = 'open'
+          if (process.env.MYTWIN_DATA) {
+            try {
+              fs.writeFileSync(path.join(this.authDir, 'last-connected.txt'), new Date().toISOString(), { mode: 0o600 })
+            } catch { /* Diagnostics must not interrupt session restoration. */ }
+          }
+          this.pairingCode = ''
+          this.pairingNumber = ''
+          try { fs.rmSync(this.pairingFile, { force: true }) } catch {}
           this.assistant.syncMode()
           this.qrDataUrl = ''
           lastQr = null
         } else if (update.qr) {
+          if (this.pairingNumber) return
           lastQr = update.qr
           try {
             const data = await this.qr.toDataURL(update.qr)
