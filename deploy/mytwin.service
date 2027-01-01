@@ -1,0 +1,28 @@
+[Unit]
+Description=MyTwin WhatsApp and AI server
+Wants=network-online.target
+After=network-online.target ollama.service
+
+[Service]
+Type=simple
+User=mytwin
+Group=mytwin
+WorkingDirectory=/opt/mytwin
+StateDirectory=mytwin
+StateDirectoryMode=0700
+Environment=MYTWIN_DATA=/var/lib/mytwin
+Environment=MYTWIN_PROVIDER_FILE=/var/lib/mytwin/providers.env
+Environment=TZ=Asia/Makassar
+EnvironmentFile=/etc/mytwin.env
+ExecStart=/usr/bin/node /opt/mytwin/desktop/whatsapp/web.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
