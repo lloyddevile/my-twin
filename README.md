@@ -1,10 +1,12 @@
 # MyTwin untuk Kali Linux di ThinkPad T490
 
+**Versi server dan PWA:** lihat [panduan server](deploy/README.md). Jalankan tanpa Tauri dengan `node desktop/whatsapp/web.js` setelah membangun worker Rust dan memasang dependensi. Login hanya melalui loopback lokal atau domain HTTPS.
+
 [Pratinjau desktop](docs/mytwin-desktop.png) · [Jendela sempit](docs/mytwin-compact.png) · [Mode dan jadwal](docs/mytwin-modes.png)
 
-MyTwin menjawab pesan WhatsApp teks secara otomatis dengan Qwen lokal saat mode Sibuk atau Gaming diaktifkan. Setiap balasan diberi label `[Asisten AI]`.
+MyTwin menjawab pesan WhatsApp teks secara otomatis saat mode Sibuk atau Gaming diaktifkan. Worker mencoba provider berurutan **Gemini -> Grok/xAI -> Ollama lokal**; provider berikutnya dipakai bila provider sebelumnya gagal atau kuotanya habis. Setiap balasan diberi label `[Asisten AI]`.
 
-Balasan otomatis mati saat aplikasi dibuka. Mode sibuk hanya berlaku untuk nomor pengirim yang dipilih. Baileys merupakan konektor WhatsApp tidak resmi.
+Mode yang kamu pilih tersimpan lokal; Sibuk/Gaming tetap aktif saat koneksi WhatsApp pulih atau service server restart. Mode hanya kembali Tersedia jika kamu memilih Ambil alih, memutus sesi, atau memilih mode lain. Baileys merupakan konektor WhatsApp tidak resmi.
 
 ## Persiapan
 
@@ -21,17 +23,38 @@ Launcher memeriksa Ollama di `127.0.0.1:11434`, mengunduh `qwen2.5:1.5b` jika di
 
 ## Balasan otomatis
 
-1. Buka **WhatsApp**, masukkan nomor pengirim yang diizinkan, lalu mulai dan pindai QR jika diminta. MyTwin menyimpan sesi dan akan menyambung kembali saat dibuka lagi.
+1. Buka halaman **Kelola WhatsApp**. Tautkan akun MyTwin dengan QR atau pairing code, lalu tambahkan satu atau lebih nomor pada **Kontak yang dibalas AI**. Nomor pairing adalah akun WhatsApp milikmu; kontak AI adalah orang yang boleh menerima balasan.
 2. Pilih mode **Sibuk** atau **Gaming**.
 3. AI langsung mengambil alih. Pesan teks baru dari nomor itu masuk antrean, diproses Qwen, lalu dikirim otomatis dengan jeda antrean 2–30 detik ditambah waktu pemrosesan model.
 4. Tekan **Ambil alih** untuk menghentikan balasan otomatis dan membalas sendiri.
 
-Media dan pesan lama dilewati. Pesan mendesak mengembalikan kendali ke pemilik. Setelah koneksi sementara pulih, mode aktif berlaku kembali. Pesan yang dikirim dari perangkat pemilik menghentikan antrean agar tidak terjadi balasan ganda. Jika pengiriman tidak terkonfirmasi, periksa WhatsApp sebelum membalas lagi. MyTwin tidak mencoba ulang secara otomatis.
+Versi server mendukung beberapa nomor kontak AI sekaligus. Nomor akun untuk pairing QR/kode terpisah dari daftar kontak. Balasan teks dikirim otomatis tanpa persetujuan manual; status transport yang gagal tetap ditandai agar MyTwin tidak mengirim ulang dan membuat duplikat.
 
-Tombol **Uji jawaban** menjalankan model lokal dengan contoh yang ditulis di dialog. Hasil uji tidak dikirim ke WhatsApp.
+Media belum dianalisis untuk balasan otomatis. Pesan manual dari perangkat pemilik mengambil alih. Jika koneksi WhatsApp gagal saat mengirim, MyTwin mencoba sekali lagi dengan ID pesan yang sama; jika tetap gagal, statusnya ditandai tidak terkonfirmasi dan tidak dicoba lagi.
+
+Tombol **Uji jawaban** menjalankan alur provider yang sama dengan contoh yang ditulis di dialog. Hasil uji tidak dikirim ke WhatsApp.
+
+## Dashboard dan personalisasi
+
+- **Dashboard** memperbarui status, antrean, durasi respons dan 50 pesan sesi terbaru dari kontak aktif setiap dua detik. **Ambil alih** menghentikan antrean dan inferensi, bukan pengiriman yang sudah dimulai. Balas manual di WhatsApp.
+- **Kepribadian** mengedit profil pemilik bersama. **Gaya balas → Hubungan** mengatur nada tiap kontak tanpa membuka data pribadi tambahan.
+- **Pusat latihan** menyimpan hingga 12 pasangan pesan dan koreksi per profil di SQLite. Mulai dari **Koreksi balasan** di Dashboard atau masukkan contoh sendiri. Menyimpan pesan yang sama mengganti jawabannya. Model memakai satu contoh yang paling mirip berdasarkan kata, bukan melatih ulang bobot. **Uji sebagai kontak** tidak memakai bagian pribadi atau riwayat. Koreksi terpisah dari riwayat, hapus lewat Pusat latihan.
+- **Mode → Jadwal pintar**: simpan satu rentang aktivitas berdasarkan waktu lokal lalu pilih Jadwal pintar untuk sesi ini. Rentang melewati tengah malam mengikuti hari mulai. Fokus menjeda, Sibuk/Gaming mengizinkan balasan otomatis. Di luar rentang, kendali manual. Tidur lebih diutamakan. Setelah mengubah rentang atau aktivitas, aktifkan kembali Jadwal pintar.
+- **Pengaturan → Kata penting tambahan** mencocokkan potongan teks tanpa membedakan huruf besar/kecil. Peringatan tetap muncul dalam aplikasi meski notifikasi desktop dimatikan. Pilih **Lihat pesan**, lalu **Ambil alih** untuk mengakui peringatan. AI tidak menyala kembali sampai mode dipilih lagi. Notifikasi desktop Linux memerlukan layanan notifikasi dan `notify-send` (paket `libnotify-bin`); tidak ada push ke HP.
 
 ## Mode, gaya, dan privasi
 
+Untuk mencoba lima pesan fiktif tanpa menghubungkan WhatsApp, jalankan `cargo run --example obrolan` dari direktori utama saat Ollama aktif. Untuk membandingkan model lokal, tambahkan nama model, misalnya `cargo run --example obrolan -- qwen2.5:0.5b`. Perhatikan apakah balasan ikut merayakan kabar baik, menanggapi candaan, mendengarkan curhat, menghindari janji, dan menutup percakapan secara alami.
+
+Nada santai dan hangat memakai contoh percakapan di dalam prompt, bukan pelatihan ulang model. Nada formal tidak memakai contoh santai.
+
+Di **Uji jawaban → Latihan percakapan**, pilih rapat atau curhat. Latih dua giliran, ulangi, atau tukar peran. Petunjuk memakai kata kunci, bukan penilaian makna lengkap. **Coba pesan di Qwen** menguji satu pesan tanpa mengirimnya. Saat berperan sebagai asisten, pilih **Tinjau di Gaya balas** lalu simpan untuk mengganti satu contoh per profil. Kosongkan contoh dan simpan untuk menghapusnya.
+
+Adaptasi: [Kang & Sung (2024)](https://hdl.handle.net/10125/73600), hlm. 5–6 dan 13–14 (latihan peran bertahap dan perbaikan respons), serta [Qingsheng](https://github.com/tomwong001/qingsheng-skill) (membaca konteks dan ritme percakapan). Tidak ada layanan eksternal baru untuk pemrosesan chat.
+
+Profil opsional `owner.local.json` di akar proyek dibaca ulang setiap inferensi dan diabaikan Git. Jangan bagikan berkas ini. Identitas tersedia lintas kontak, sedangkan studi, jabatan, jam kuliah dan kegiatan malam dipilih berdasarkan topik. Bagian `private` hanya dimasukkan ke simulasi lokal, bukan ke prompt otomatis. Riwayat dan fakta per kontak merupakan sumber terpisah. Perbarui semester dan liburan secara manual.
+
+- **Provider dan rahasia**: simpan kunci Gemini/Grok di `providers.env` terpisah dengan izin 600. Jangan menaruh kunci di `owner.local.json`, source code, atau commit.
 - **Tersedia** untuk membalas sendiri. **Fokus** dan **Tidur** menjeda bantuan. Jadwal tidur mengikuti waktu lokal.
 - **Gaya balas** mengatur nada, panjang, emoji, sapaan, preferensi, dan fakta yang boleh dipakai. Profil terpisah menurut nomor kontak.
 - **Memori** aktif selama 90 hari untuk profil kontak baru. Profil lama mengikuti pengaturan tersimpan. Saat pesan teks baru pertama diterima, MyTwin meminta hingga 100 pesan sebelumnya dari WhatsApp. Ketersediaan bergantung pada sinkronisasi ponsel. AI memakai hingga delapan pesan terakhir dan lima contoh tulisan pemilik dari 100 entri sebelumnya, ditambah ringkasan tersimpan. Pesan lama tidak memicu balasan. Saat aktif, MyTwin menyimpan pesan teks, caption, dan balasan yang berhasil dikirim secara lokal.
