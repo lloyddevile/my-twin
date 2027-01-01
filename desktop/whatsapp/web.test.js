@@ -45,8 +45,29 @@ async function fixture(t, setup = false) {
     req.on('error',reject)
     req.end(body === undefined ? undefined : JSON.stringify(body))
   })
-  return {secret, request, seen}
+  return {secret, request, seen, server, app}
 }
+
+test('Android alert stream requires login and stops sending after logout', {timeout:15000}, async t => {
+  const {secret, request, server, app} = await fixture(t)
+  const route = '/api/android/events'
+  assert.equal((await request(route)).status,401)
+  const login = await request('/api/login',{password:secret})
+  const cookie = login.headers['set-cookie'][0].split(';')[0]
+  const stream = await new Promise((resolve,reject) => {
+    require('node:http').get({host:'127.0.0.1',port:server.address().port,path:route,
+      headers:{host:'mytwin.example',cookie}},resolve).on('error',reject)
+  })
+  t.after(() => stream.destroy())
+  assert.equal(stream.headers['content-type'],'text/event-stream')
+  app.notifyAndroid('abc','important')
+  await request('/api/logout',{}, {cookie})
+  app.notifyAndroid('revoked','important')
+  let text = ''
+  for await (const chunk of stream) text += chunk
+  assert.match(text, /"tag":"abc"/)
+  assert.doesNotMatch(text, /revoked/)
+})
 
 test('web login, authenticated command, logout and revoked session', async t => {
   const {secret,request,seen} = await fixture(t)

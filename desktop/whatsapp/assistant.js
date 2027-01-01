@@ -293,6 +293,7 @@ class Assistant {
     const text = kind === 'important' ? 'Ada pesan penting di MyTwin.' : 'Ada pengingat di MyTwin.'
     this.notice = text
     if (!config.notify) return
+    this.app.notifyAndroid?.(tag, kind)
     this.alert(text, true, config)
     if (this.app.push)
       this.app.push

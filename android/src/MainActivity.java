@@ -1,87 +1,110 @@
 package id.mytwin.launcher;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.webkit.*;
 import android.widget.*;
-import java.net.URI;
+import java.io.ByteArrayInputStream;
 
-// All authentication and Push API state stays in the user's browser.
 public final class MainActivity extends Activity {
-    private EditText host;
-    private int dp(int units) {
-        return Math.round(units * getResources().getDisplayMetrics().density);
+    private WebView web;
+    private ProgressBar progress;
+    private LinearLayout error;
+    private String host;
+
+    private boolean allowed(Uri uri) {
+        return "https".equals(uri.getScheme()) && host.equalsIgnoreCase(uri.getHost())
+            && uri.getUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443);
     }
 
-    private TextView label(String text, int size, int color) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextSize(size);
-        view.setTextColor(color);
-        view.setPadding(0, dp(10), 0, dp(10));
-        return view;
+    private void load() {
+        error.setVisibility(View.GONE);
+        web.setVisibility(View.VISIBLE);
+        progress.setVisibility(View.VISIBLE);
+        web.loadUrl("https://" + host + "/");
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(0xff19181b);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = dp(26);
-        content.setPadding(pad, pad*2, pad, pad*2);
-        content.addView(label("MyTwin", 38, 0xffd7ff4c));
-        content.addView(label("Hubungkan ke jaringan privat. Masukkan alamat HTTPS server MyTwin yang kamu kelola.", 17, 0xffffffff));
-        content.addView(label("Alamat server", 15, 0xffe5d7ff));
-        host = new EditText(this);
-        host.setSingleLine(true);
-        host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        host.setText(getPreferences(MODE_PRIVATE).getString("origin",""));
-        host.setHint("https://mytwin.example.com");
-        host.setContentDescription("Alamat HTTPS server MyTwin");
-        host.setBackgroundColor(0xffffffff);
-        host.setTextColor(0xff19181b);
-        host.setPadding(dp(10),dp(14),dp(10),dp(14));
-        content.addView(host);
-        Button go = new Button(this);
-        go.setText("Buka MyTwin");
-        go.setAllCaps(false);
-        go.setTextSize(18);
-        go.setBackgroundColor(0xffd7ff4c);
-        go.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View view) { launch(); }
+        host = getString(getResources().getIdentifier("server_host", "string", getPackageName()));
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(25,24,27));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets;
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,dp(56));
-        lp.setMargins(0,dp(16),0,dp(12));
-        content.addView(go,lp);
-        content.addView(label("Login dan notifikasi dikelola browser. Hanya alamat server yang disimpan di sini.",14,0xffddd9e3));
-        scroll.addView(content);
-        setContentView(scroll);
+        web = new WebView(this);
+        root.addView(web);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        root.addView(progress, new FrameLayout.LayoutParams(-1,-2));
+        error = new LinearLayout(this);
+        error.setOrientation(LinearLayout.VERTICAL);
+        error.setGravity(Gravity.CENTER);
+        error.setPadding(48,32,48,32);
+        TextView message = new TextView(this);
+        message.setText("MyTwin belum terhubung\n\nPeriksa koneksi internet dan akses ke server, lalu coba lagi.\n");
+        message.setTextSize(18);
+        message.setTextColor(Color.WHITE);
+        message.setGravity(Gravity.CENTER);
+        error.addView(message);
+        Button retry = new Button(this);
+        retry.setText("Coba lagi");
+        retry.setOnClickListener(v -> load());
+        error.addView(retry);
+        root.addView(error);
+        setContentView(root);
+        WebSettings settings = web.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setDomStorageEnabled(true);
+        settings.setJavaScriptEnabled(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView view, int pct) {
+                progress.setProgress(pct);
+                progress.setVisibility(pct == 100 ? View.GONE : View.VISIBLE);
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                return !allowed(req.getUrl());
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                return allowed(req.getUrl()) ? null : new WebResourceResponse("text/plain","UTF-8",
+                    new ByteArrayInputStream(new byte[0]));
+            }
+            @Override public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError e) {
+                if (req.isForMainFrame()) showError();
+            }
+            @Override public void onReceivedHttpError(WebView v, WebResourceRequest req, WebResourceResponse res) {
+                if (req.isForMainFrame() && res.getStatusCode() >= 500) showError();
+            }
+        });
+        load();
     }
 
-    private void launch() {
-        try {
-            URI uri = URI.create(host.getText().toString().trim());
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null ||
-                uri.getRawUserInfo()!=null || uri.getRawQuery()!=null || uri.getRawFragment()!=null ||
-                uri.getPort()>65535 || uri.getPort()==0 ||
-                !("".equals(uri.getRawPath()) || "/".equals(uri.getRawPath()))) throw new IllegalArgumentException();
-            String origin = "https://" + uri.getRawAuthority();
-            Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(origin+"/"));
-            open.addCategory(Intent.CATEGORY_BROWSABLE);
-            startActivity(open);
-            getPreferences(MODE_PRIVATE).edit().putString("origin",origin).apply();
-        } catch (IllegalArgumentException e) {
-            host.setError("Gunakan alamat HTTPS tanpa jalur, parameter atau kredensial.");
-        } catch (ActivityNotFoundException e) {
-            host.setError("Browser belum tersedia.");
-        }
+    private void showError() {
+        web.setVisibility(View.GONE);
+        progress.setVisibility(View.GONE);
+        error.setVisibility(View.VISIBLE);
+    }
+
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("(function(){const d=document.querySelector('dialog[open]');if(d){d.close();return true}const h=document.querySelector('#home');if(h&&h.hidden){document.querySelector('[data-page=home]').click();return true}return false})()", result -> {
+            if (!"true".equals(result)) finish();
+        });
+    }
+
+    @Override protected void onDestroy() {
+        ((FrameLayout)web.getParent()).removeView(web);
+        web.destroy();
+        super.onDestroy();
     }
 }

@@ -27,6 +27,13 @@ function createWeb(app, origin, passwords, setupUser) {
   if (typeof passwords?.authenticate !== 'function') throw Error('Penyimpanan password tidak valid.')
   const cookie = secure ? '__Host-mytwin' : 'mytwin'
   const sessions = new Map()
+  const streams = new Map()
+  app.notifyAndroid = (tag, kind) => {
+    for (const [sid, response] of streams) {
+      if (!(sessions.get(sid) > Date.now())) response.end()
+      else response.write('data: ' + JSON.stringify({ tag, kind }) + '\n\n')
+    }
+  }
   const lifetime = 12 * 3600
   const failures = []
   const pages = {
@@ -56,6 +63,22 @@ function createWeb(app, origin, passwords, setupUser) {
       : !req.headers['x-forwarded-for'])
     try {
       if (req.method === 'GET') {
+        if (req.url === '/api/android/events') {
+          if (!authenticated()) return fail(401, 'Sesi berakhir.')
+          streams.get(id)?.end()
+          streams.set(id, res)
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' })
+          res.write(': connected\n\n')
+          const timer = setInterval(() => {
+            if (!authenticated() || res.writableNeedDrain) res.end()
+            else res.write(': keepalive\n\n')
+          }, 25000)
+          res.on('close', () => {
+            clearInterval(timer)
+            if (streams.get(id) === res) streams.delete(id)
+          })
+          return
+        }
         if (req.url === '/') {
           if (!passwords.configured() && !canSetup) return fail(403,'Buka lewat akun Tailscale pemilik untuk membuat password.')
           return send(200, authenticated() ? pages.app : canSetup ?

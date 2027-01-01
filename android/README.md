@@ -1,16 +1,22 @@
 # MyTwin untuk Android
 
-**Pilihan utama** adalah memasang PWA dari Chrome melalui alamat HTTPS privat. Di perangkat yang terhubung ke jaringan server, buka MyTwin lalu pilih **Instal aplikasi** atau **Tambahkan ke layar utama**. Masuk dan aktifkan Web Push untuk perangkat itu di Pengaturan jika diperlukan.
+## 2.0 — Kotlin dan Jetpack Compose
 
-## APK peluncur
+Proyek [native](native/) memakai application ID lama dan versionCode 4. Gunakan kunci penandatanganan lama agar dapat memperbarui 1.2. Buka folder native di Android Studio atau gunakan Gradle 8.13, JDK 17, SDK 35 dan Build Tools 35.0.0. Dari akar repo jalankan `gradle -p android/native assembleRelease`, lalu tanda tangani APK unsigned di native/build/outputs/apk/release dengan apksigner. Jangan gunakan build.sh untuk v2.
 
-APK ini menyimpan satu alamat HTTPS di penyimpanan privat aplikasi dan membukanya dengan browser sistem. Browser mengelola login, akses jaringan, instalasi PWA dan izin notifikasi. Server tetap mengerjakan pesan dan model. APK tidak membutuhkan izin Android, akses kontak, SMS, penyimpanan bersama, notifikasi, ataupun layanan latar belakang. Pencadangan otomatis aplikasi dan lalu lintas HTTP dinonaktifkan di manifest.
+Masuk ulang setelah memperbarui. Cookie sesi hanya disimpan di memori proses; masa sesi di server 12 jam. Beranda, Inbox, Brain dan Profil menggunakan API HTTPS langsung tanpa WebView. Fitur lanjutan seperti latihan, kalender dan pengaturan provider tetap tersedia melalui menu → Buka fitur lengkap di browser.
 
-1. Gunakan perangkat dengan Android 7.0 atau lebih baru, browser terbaru dan jaringan yang dapat menjangkau server. Hubungkan VPN privat jika diperlukan.
-2. Masukkan asal HTTPS server tepercaya tanpa jalur, nama pengguna, parameter atau token. Contoh `https://mytwin.example.com`. Periksa domain dan sertifikat di browser sebelum login. Jangan gunakan `127.0.0.1` dari HP untuk mengakses laptop.
-3. Tekan **Buka MyTwin**. Alamat tersimpan setelah browser berhasil dipanggil. Untuk menghapusnya, bersihkan data peluncur. Keluar dan cabut langganan di browser secara terpisah.
+Di Profil nyalakan Notifikasi langsung dan izinkan notifikasi Android. Server mengirim jenis peringatan dan tag anonim lewat SSE pada /api/android/events untuk pesan penting serta pengingat yang diizinkan pengaturan kontak. Tidak perlu Firebase. Layanan foreground menampilkan indikator tetap, memakai jaringan dan dapat menambah pemakaian baterai. Menutup layar tidak memutus layanan, tetapi penghentian paksa, batasan daya, sesi kedaluwarsa atau restart server bisa memutusnya. Masuk kembali dan aktifkan lagi bila diperlukan. Peringatan selama koneksi terputus tidak diputar ulang.
+
+Uji perangkat: perbarui dari versi 1.2, masuk, ganti tema dan mode, cek jeda per kontak, nyalakan notifikasi, jadwalkan pengingat uji lalu kembali ke layar utama Android. Periksa bahwa notifikasi tidak memuat isi chat, ketukan membuka Inbox dan keluar menghentikan layanan.
+
+## Arsip — versi WebView
+
+APK 1.1 membuka MyTwin langsung dalam WebView Android. Aktifkan Tailscale, buka aplikasi, lalu masuk dengan password MyTwin. Gunakan Android 7+ dengan Android System WebView terbaru. Sesi login terpisah dari Chrome. APK hanya meminta izin internet. Server tetap menangani WhatsApp dan AI. Untuk notifikasi saat aplikasi tertutup, gunakan Web Push melalui PWA Chrome.
 
 ## Build dan tanda tangan
+
+Atur `export MYTWIN_HOST=mytwin.example.com` sesuai host HTTPS privat tanpa skema atau path. Alamat disematkan dalam APK; jangan bagikan APK pribadi secara publik. Gunakan kunci yang sama untuk pembaruan berikutnya.
 
 Gunakan Linux, JDK 17, Android SDK Platform 35, Build Tools 35.0.0 serta keystore privat. Contoh berikut membuat kunci baru hanya untuk instalasi pertama. Untuk pembaruan, pertahankan kunci dan alias yang sama serta naikkan `versionCode`. Simpan cadangan kunci terenkripsi di luar repositori.
 
@@ -25,5 +31,3 @@ keytool -genkeypair -keystore "$MYTWIN_KEYSTORE" -alias "$MYTWIN_ALIAS" -keyalg 
 ```
 
 Masukkan kata sandi pada prompt alat. Jangan menaruhnya dalam argumen perintah, kode, log, atau paket. `BUILD_TOOLS` bisa diatur untuk memilih versi lain yang kompatibel. Skrip membangun DEX, mengemas sumber daya, menjalankan zipalign, menandatangani hasil dan memeriksa izin. Hasilnya `android/build/MyTwin.apk`. Verifikasi ulang dengan `apksigner verify --verbose --print-certs android/build/MyTwin.apk` dan `aapt dump permissions android/build/MyTwin.apk`. Periksa sidik jari penanda tangan sebelum memasang APK dari luar toko.
-
-**Batas verifikasi** — artefak uji di workspace menggunakan kunci sementara, ECJ, dx, aapt, zipalign dan apksigner yang tersedia di lingkungan Linux. Verifikasi tanda tangan v2 dan v3 lulus. Manifest tidak meminta izin. Jalur SDK standar dengan D8 dan pemasangan pada perangkat fisik masih memerlukan verifikasi terpisah. Jika berpindah ke kunci produksi, hapus peluncur uji sebelum memasang versi baru. Akses lewat HTTPS privat tetap berfungsi tanpa APK.

@@ -39,6 +39,10 @@
 
 # Android build and local secrets
 /android/build/
+/android/native/build/
+/android/native/.gradle/
+/android/native/.kotlin/
+/android/native/local.properties
 *.apk
 *.jks
 *.p12
