@@ -1,0 +1,25 @@
+﻿<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#19181b">
+  <title>Masuk · MyTwin</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/web.css">
+</head>
+<body class="login">
+  <form id="login" method="post" class="sheet">
+    <img src="/icon-192.png" alt="" width="62" height="62">
+    <h1>MyTwin</h1>
+    <p>Masuk untuk mengelola asisten pribadimu.</p>
+    <label>Password<input type="password" id="password" required maxlength="256" autocomplete="current-password" placeholder="Masukkan password"></label>
+    <label hidden>Ulangi password<input type="password" id="confirm-password" maxlength="256" autocomplete="new-password"></label>
+    <label class="check"><input type="checkbox" id="show-password">Tampilkan password</label>
+    <button class="primary">Masuk</button>
+    <p id="login-error" role="alert"></p>
+  </form>
+  <script src="/web.js"></script>
+</body>
+</html>
