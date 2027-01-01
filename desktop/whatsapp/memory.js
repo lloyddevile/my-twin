@@ -2,12 +2,16 @@ const { DatabaseSync } = require('node:sqlite')
 const path = require('node:path')
 
 const defaults = {
+  relationship: 'umum', period: 'hari kerja', from: '14:00', until: '16:00',
+  activity: 'focus', keywords: '', corrections: [],
   memory: false, days: 7, tone: 'santai', nickname: '', emoji: 'sesekali',
-  length: 'singkat', preferences: '', facts: '', model: 'qwen2.5:1.5b',
+  length: 'singkat', preferences: '', facts: '', example: '', model: 'qwen2.5:1.5b',
   vision: 'moondream:latest', schedule: false, start: '22:00', end: '06:00',
   seconds: 2, notify: true
 }
 const choices = {
+  relationship: ['umum', 'pacar', 'keluarga', 'teman', 'dosen', 'anggota komisariat'],
+  activity: ['focus', 'busy', 'gaming'], period: ['hari kerja', 'akhir pekan', 'setiap hari'],
   days: [1, 7, 30, 90], seconds: [2, 5, 10, 30], tone: ['santai', 'formal', 'hangat'],
   emoji: ['tanpa emoji', 'sesekali', 'sering'], length: ['singkat', 'sedang', 'panjang']
 }
@@ -16,6 +20,17 @@ function validate(input) {
   const result = {}
   for (const [key, fallback] of Object.entries(defaults)) {
     const value = input[key]
+    if (key === 'corrections') {
+      if (!Array.isArray(value) || value.length > 12) throw new Error('Maksimal 12 koreksi per kontak.')
+      result[key] = value.map(pair => {
+        const { prompt, answer } = pair || {}
+        if (![prompt, answer].every(s => typeof s === 'string' && s.trim() && s.length <= 240)) {
+          throw new Error('Isi pesan dan koreksi, maksimal 240 karakter.')
+        }
+        return { prompt: prompt.trim(), answer: answer.trim() }
+      })
+      continue
+    }
     if (typeof value !== typeof fallback || (choices[key] && !choices[key].includes(value)) ||
         (typeof value === 'string' && value.length > (key === 'nickname' ? 40 : 240))) {
       throw new Error('Pengaturan tidak valid untuk ' + key)
@@ -25,10 +40,11 @@ function validate(input) {
   for (const name of [result.model, result.vision]) {
     if (!/^[a-z0-9][\w./:-]{0,100}$/i.test(name) || /cloud/i.test(name)) throw new Error('Gunakan model lokal.')
   }
-  for (const time of [result.start, result.end]) {
+  for (const time of [result.start, result.end, result.from, result.until]) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('Jam tidak valid.')
   }
   if (result.start === result.end) throw new Error('Jam tidur dan bangun harus berbeda.')
+  if (result.from === result.until) throw new Error('Jam mulai dan selesai aktivitas harus berbeda.')
   return result
 }
 
@@ -100,7 +116,7 @@ class Memory {
         const at = Number(messageTimestamp) * 1000
         const body = message?.conversation || message?.extendedTextMessage?.text
         if (!Number.isFinite(at) || at <= cutoff || at > Date.now() || typeof body !== 'string' ||
-            !body.trim() || body.startsWith('[Asisten AI]')) continue
+            !body.trim() || body.startsWith('[Asisten AI]') || body.trimEnd().endsWith(' ✦')) continue
         insert.run(contact, key.id, at, key.fromMe ? 'pemilik' : 'kontak', body.slice(0, 4000))
       }
       this.db.exec('COMMIT')
