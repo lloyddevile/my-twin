@@ -7,7 +7,11 @@ use whatsapp::WhatsApp;
 // never blocks status polling, takeover, or WhatsApp connection events.
 fn reply_worker() {
     let input: Value = serde_json::from_reader(std::io::stdin().lock()).unwrap_or_default();
-    let result = mytwin::personalized(input["text"].as_str().unwrap_or(""), true, &input);
+    let result = if input["autoSend"] == true {
+        mytwin::personalized_auto(input["text"].as_str().unwrap_or(""), true, &input)
+    } else {
+        mytwin::personalized(input["text"].as_str().unwrap_or(""), true, &input)
+    };
     println!("{}", match result {
         Ok(reply) => json!({"reply": reply}),
         Err(error) => json!({"error": error}),
@@ -22,9 +26,34 @@ async fn assistant(service: tauri::State<'_, WhatsApp>, op: String, data: Value)
 #[tauri::command]
 async fn whatsapp_start(
     service: tauri::State<'_, WhatsApp>,
+    number: Option<String>,
+) -> Result<Value, String> {
+    service.run(json!({"action":"start","number":number.unwrap_or_default()})).await
+}
+
+#[tauri::command]
+async fn whatsapp_pair(
+    service: tauri::State<'_, WhatsApp>,
+    number: Option<String>,
+    account: String,
+) -> Result<Value, String> {
+    service.run(json!({"action":"pair","number":number.unwrap_or_default(),"account":account})).await
+}
+
+#[tauri::command]
+async fn whatsapp_add_contact(
+    service: tauri::State<'_, WhatsApp>,
     number: String,
 ) -> Result<Value, String> {
-    service.run(json!({"action":"start","number":number})).await
+    service.run(json!({"action":"addContact","number":number})).await
+}
+
+#[tauri::command]
+async fn whatsapp_remove_contact(
+    service: tauri::State<'_, WhatsApp>,
+    number: String,
+) -> Result<Value, String> {
+    service.run(json!({"action":"removeContact","number":number})).await
 }
 
 #[tauri::command]
@@ -44,7 +73,8 @@ fn main() {
     tauri::Builder::default()
         .manage(WhatsApp::default())
         .invoke_handler(tauri::generate_handler![
-            assistant, whatsapp_start, whatsapp_status, whatsapp_stop
+            assistant, whatsapp_start, whatsapp_add_contact, whatsapp_remove_contact,
+            whatsapp_pair, whatsapp_status, whatsapp_stop
         ])
         .run(tauri::generate_context!())
         .expect("Gagal membuka MyTwin");
