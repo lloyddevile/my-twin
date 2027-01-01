@@ -10,7 +10,7 @@ const ui = path.resolve(__dirname, '../ui')
 const types = { js:'text/javascript', svg:'image/svg+xml', css:'text/css', png:'image/png',
   webmanifest:'application/manifest+json', html:'text/html' }
 const files = new Set(['app.js', 'workspace.js', 'dashboard.js', 'practice.js', 'web.js',
-  'hub.js', 'hub.css', 'style.css', 'web.css', 'grain.svg', 'phone.svg', 'cat.svg', 'icon-192.png', 'icon-512.png',
+  'hub.js', 'hub.css', 'glass.css', 'style.css', 'web.css', 'grain.svg', 'phone.svg', 'cat.svg', 'icon-192.png', 'icon-512.png',
   'manifest.webmanifest', 'sw.js'])
 const commands = new Map([['whatsapp_status','status'], ['whatsapp_start','start'], ['whatsapp_add_contact','addContact'], ['whatsapp_remove_contact','removeContact'], ['whatsapp_pair','pair'], ['whatsapp_stop','stop']])
 const operations = new Set(['raw','monitor','profile','history','mode','takeover','job','saveOwner',

@@ -114,7 +114,8 @@ async function run() {
     await page.waitForSelector('#fix-sim:visible')
     assert.match(await page.textContent('#simulation-result'), /Paling suka/)
     await page.click('#simulation-dialog [data-close]')
-    await click('nav-inbox')
+    await page.locator('#dock [data-tab="live"]').click()
+    assert.equal(await page.locator('#dock').getAttribute('data-index'), '1')
     await click('pause-chat')
     await page.waitForFunction(() => status.contacts[1].manual)
     assert.equal(app.assistant.memory.profile(':' + a).nickname, '')
@@ -188,6 +189,7 @@ async function run() {
         if (name === 'agenda') await click('new-event')
         await fit(name)
         if (width === 1440 && ['live', 'home'].includes(name)) {
+          await page.waitForTimeout(450)
           await page.waitForTimeout(800)
           await screenshot('desktop-' + name)
         }

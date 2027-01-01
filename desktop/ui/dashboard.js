@@ -156,7 +156,16 @@ function drawSystem(data) {
     ...data.running.map(m => element('p', m.name + ' · ' + gb(m.size) + ' dimuat', 'bubble')))
 }
 
+const tabs = [...document.querySelectorAll('#dock button')]
+tabs.forEach(tab => tab.onclick = () => openPage(tab.dataset.tab))
+byId('choose-mode').onclick = () => openPage('modes')
 async function openPage(name) {
+  const active = tabs.findIndex(tab => tab.dataset.tab === name)
+  tabs.forEach((tab,i) => {
+    if (i === active) tab.setAttribute('aria-current','page')
+    else tab.removeAttribute('aria-current')
+  })
+  byId('dock').dataset.index = String(active)
   const version = ++pageVersion
   clearInterval(ticker)
   page = name

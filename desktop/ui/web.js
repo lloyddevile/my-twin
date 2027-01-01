@@ -76,18 +76,20 @@
   document.querySelector('#modes [name=schedule]').parentElement.lastChild.textContent = ' Jadwalkan tidur setiap hari (zona pemilik)'
   document.querySelector('[name=notify]').parentElement.lastChild.textContent = ' Izinkan peringatan generik untuk kontak ini, termasuk Web Push jika aktif'
   const notifications = document.querySelector('[name=notify]')
+  const native = navigator.userAgent.includes('MyTwinAndroid/3')
+  document.getElementById('native-alerts').hidden = !native
   const permit = document.createElement('button')
   permit.type = 'button'
   permit.className = 'inline-action'
   permit.textContent = 'Izinkan notifikasi di browser ini'
-  permit.hidden = window.Notification?.permission === 'granted'
+  permit.hidden = native || window.Notification?.permission === 'granted'
   permit.onclick = async () => {
     permit.hidden = !!window.Notification && await Notification.requestPermission() === 'granted'
     toast(permit.hidden ? 'Izin aktif. Pastikan pengaturan peringatan dicentang.' : 'Izinkan notifikasi melalui pengaturan browser.')
   }
   notifications.parentElement.after(permit)
   notifications.addEventListener('change', async () => {
-    if (!notifications.checked) return
+    if (native || !notifications.checked) return
     if (!window.Notification || await Notification.requestPermission() !== 'granted') {
       notifications.checked = false
       toast('Notifikasi browser tidak diizinkan. Peringatan di dashboard tetap aktif.')
@@ -102,6 +104,7 @@
   let notified, pushActive=false, firstStatus=true
   window.loadPush=async()=>{
     const by=id=>document.getElementById(id)
+    if (native) return
     by('device-push').hidden=false
     const info=by('push-status'),button=by('push-action')
     button.disabled=true

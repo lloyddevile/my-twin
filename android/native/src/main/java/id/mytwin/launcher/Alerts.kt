@@ -44,7 +44,7 @@ object Api {
 }
 
 class Alerts : Service() {
-    companion object { val running = androidx.compose.runtime.mutableStateOf(false) }
+    companion object { val running = java.util.concurrent.atomic.AtomicBoolean(false) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var connection: HttpURLConnection? = null
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
@@ -59,7 +59,7 @@ class Alerts : Service() {
     }
     override fun onCreate() {
         super.onCreate()
-        running.value = true
+        running.set(true)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel("live","Koneksi",NotificationManager.IMPORTANCE_LOW))
             manager.createNotificationChannel(NotificationChannel("alerts","Pesan penting dan agenda",NotificationManager.IMPORTANCE_HIGH))
@@ -97,7 +97,7 @@ class Alerts : Service() {
     }
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int) = START_NOT_STICKY
     override fun onDestroy() {
-        running.value = false
+        running.set(false)
         scope.cancel()
         val old = connection
         Thread { old?.disconnect() }.start()

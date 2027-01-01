@@ -1,5 +1,9 @@
 # MyTwin untuk Android
 
+## 3.0 — WebView dan notifikasi native
+
+Gunakan proyek [native](native/) untuk versi 3.0 (versionCode 5). Antarmuka dimuat dari host HTTPS MyTwin, termasuk tema Liquid Glass dan navigasi bawah. Build dengan perintah Gradle di bawah, bukan build.sh. Pasang dengan kunci yang sama dengan versi 2.0. Setelah masuk, buka menu hamburger untuk mengaktifkan notifikasi Android. Login memakai cookie WebView dan tidak dibagikan dengan Chrome. Layanan notifikasi berhenti saat keluar atau setelah sesi berakhir. Untuk pembaruan server, sertakan glass.css serta daftar aset pada backend web.
+
 ## 2.0 — Kotlin dan Jetpack Compose
 
 Proyek [native](native/) memakai application ID lama dan versionCode 4. Gunakan kunci penandatanganan lama agar dapat memperbarui 1.2. Buka folder native di Android Studio atau gunakan Gradle 8.13, JDK 17, SDK 35 dan Build Tools 35.0.0. Dari akar repo jalankan `gradle -p android/native assembleRelease`, lalu tanda tangani APK unsigned di native/build/outputs/apk/release dengan apksigner. Jangan gunakan build.sh untuk v2.
