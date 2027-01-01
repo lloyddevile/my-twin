@@ -18,6 +18,8 @@ html = (root / 'ui/index.html').read_text().replace(
 ''').replace('</body>', '<script src="test.js"></script></body>')
 
 mock = """
+let savedConfig = {relationship:'teman', keywords:'', corrections:[], example:'', period:'hari kerja', from:'14:00', until:'16:00', activity:'focus'}
+let savedOwner = {identity:'Pemilik uji', private:{birth:'Rahasia'}}
 const fixture = {
   connection: 'idle', allowedNumber: '', messages: [], selfContact: false,
   assistant: { mode:'available', version:'1', model:'qwen2.5:1.5b', armed:false, preview:'Pesan teks diproses otomatis.' }
@@ -35,7 +37,10 @@ window.__TAURI__ = { core: { async invoke(command, args) {
       fixture.assistant.notice = 'Kendali manual aktif.'
       return {...fixture.assistant}
     }
-    if (args.op === 'profile') return { ...fixture.assistant, number: fixture.allowedNumber, config:{ memory:false, days:7, tone:'santai', start:'22:00', end:'06:00', schedule:false, seconds:2, length:'singkat', emoji:'sesekali', nickname:'', facts:'', preferences:'', model:'qwen2.5:1.5b', vision:'moondream:latest', notify:true } }
+    if (args.op === 'owner') return {owner:savedOwner, revision:'test'}
+    if (args.op === 'saveOwner') { savedOwner = args.data.owner; return {...fixture.assistant} }
+    if (args.op === 'save') savedConfig = args.data.config
+    if (args.op === 'profile') return { ...fixture.assistant, number: fixture.allowedNumber, config:{ memory:false, days:7, tone:'santai', start:'22:00', end:'06:00', schedule:false, seconds:2, length:'singkat', emoji:'sesekali', nickname:'', facts:'', preferences:'', model:'qwen2.5:1.5b', vision:'moondream:latest', notify:true, ...savedConfig } }
     if (args.op === 'monitor') return { online:true, total:1000, free:300, models:[], running:[], whisper:false }
     if (args.op === 'history') return { number:fixture.allowedNumber, rows:[], stats:[], summary:'' }
     if (args.op === 'simulate') return 'job1'
@@ -49,6 +54,11 @@ window.__TAURI__ = { core: { async invoke(command, args) {
     fixture.allowedNumber = args.number
     fixture.selfContact = false
     fixture.messages = [{id:'first', text:'Halo', state:'ready', kind:null, analyzed:false, reason:'Menunggu AI…'}]
+  } else if (command === 'whatsapp_pair') {
+    fixture.connection = 'pairing'
+    fixture.pairingCode = 'ABCD1234'
+    fixture.allowedNumber = args.number
+    fixture.selfContact = false
   } else if (command === 'whatsapp_stop') {
     fixture.messages = []
     fixture.connection = 'idle'
@@ -94,11 +104,39 @@ async function runTest() {
   fixture.messages[0].reason = 'Balasan AI terkirim'
   await syncWhatsapp()
   check(get('reply-output').textContent === '[Asisten AI] Hai!', 'sent AI reply is displayed')
+  await openPage('live')
+  check(get('live-list').textContent.includes('Hai!'), 'live inbox')
+  get('live-list').querySelector('button').click()
+  await tick()
+  check(get('question').value === 'Halo' && get('correction').value === 'Hai!', 'train from inbox')
+  get('correction').value = 'Halo juga!'
+  get('training-form').querySelector('.primary:not([type=button])').click()
+  await tick()
+  check(get('training-list').textContent.includes('Halo juga!'), 'saved correction')
+  await openPage('owner')
+  document.querySelector('[data-owner=identity]').value = 'Nama baru'
+  get('owner-form').querySelector('button').click()
+  await tick()
+  check(savedOwner.identity === 'Nama baru' && savedOwner.private.birth === 'Rahasia', 'owner fields')
+  await openPage('home')
   get('takeover').click()
   await tick()
   check(!status.assistant.armed, 'manual takeover')
   get('simulate').click()
   check(get('simulation-dialog').open, 'local test dialog')
+  get('practice').open = true
+  get('attempt').value = 'Bisa banget!'
+  get('advance').click()
+  check(get('coach').textContent.includes('Petunjuk'), 'offer a retry')
+  get('attempt').value = 'Belum pasti, tunggu kabarnya ya'
+  get('advance').click()
+  get('attempt').value = 'Jam berapa rencananya?'
+  get('advance').click()
+  check(get('advance').disabled && !get('adopt').hidden, 'review a completed exercise')
+  get('role').selectedIndex = 1
+  get('role').dispatchEvent(new Event('change'))
+  check(!get('advance').disabled && get('adopt').hidden, 'switch roles safely')
+  get('practice').open = false
   get('simulation-input').value = 'Apa kabar?'
   get('run-simulation').click()
   await new Promise(resolve => setTimeout(resolve, 850))
@@ -110,6 +148,10 @@ async function runTest() {
   await syncWhatsapp()
   await tick()
   check(whatsappQr.offsetWidth > 0 && whatsappQr.naturalWidth === 1, 'CSP data image')
+  get('pairing-number').value = '628000000001'
+  get('whatsapp-pair').click()
+  await tick()
+  check(status.connection === 'pairing' && get('pairing-help').textContent.includes('ABCD1234'), 'pairing code')
 }
 runTest().then(() => { document.title = 'PASS' }).catch(e => { document.title = 'FAIL ' + e })
 """
