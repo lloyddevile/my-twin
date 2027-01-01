@@ -208,7 +208,7 @@
     </section>
   </div>
 </div>
-<dialog id="raw-dialog"><header><h2>Hasil model lokal</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header><p id="raw-text" class="bubble"></p></dialog>
+<dialog id="raw-dialog"><header><h2>Hasil model AI</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header><p id="raw-text" class="bubble"></p></dialog>
 <dialog id="delete-dialog">
   <form method="dialog">
     <h2>Hapus riwayat?</h2><p id="delete-copy"></p>
@@ -221,9 +221,9 @@
       <svg viewBox="0 0 40 38" aria-hidden="true"><path fill="#be76ff" d="M16 10h16a7 7 0 0 1 7 7v8a7 7 0 0 1-6 7v6l-9-6h-8z"/><path fill="#d7ff4f" stroke="#191819" stroke-width="2" d="M9 1h15a8 8 0 0 1 8 8v9a8 8 0 0 1-8 8h-9L6 33v-8a8 8 0 0 1-5-7V9a8 8 0 0 1 8-8Z"/><path stroke="#191819" stroke-width="3" stroke-linecap="round" d="M13 10v6m7-6v6"/></svg>
       MyTwin
     </div>
-    <h1>Mau balas<br>apa <em>hari ini?</em></h1>
+    <h1>Asisten <em>kamu</em></h1>
     <div class="actions">
-      <button class="tile lime" id="settings-button" aria-haspopup="dialog">
+      <button class="tile lime" id="settings-button">
         <i><svg><use href="#wa"/></svg></i>
         <span>WhatsApp<small id="connection-label">Belum dimulai</small></span>
         <img class="phone" src="phone.svg" alt="">
@@ -247,7 +247,7 @@
         <svg class="arrow"><use href="#arrow"/></svg>
       </button>
     </div>
-    <footer><svg><use href="#chip"/></svg><span>Ollama lokal</span><b id="active-model">Qwen2.5 · 1.5B</b></footer>
+    <footer><svg><use href="#chip"/></svg><span>Gemini → Groq → Ollama</span><b id="active-model">AI aktif</b></footer>
   </section>
 
   <section class="panel studio">
@@ -275,7 +275,7 @@
       <div data-kind="ready"><i><svg><use href="#mail"/></svg></i>Belum dibalas<b>0</b></div>
       <div data-kind="sent"><i><svg><use href="#check"/></svg></i>Terkirim<b>0</b></div>
       <div data-kind="sending"><i><svg><use href="#clock"/></svg></i>Mengirim<b>0</b></div>
-      <div data-kind="unknown"><i><svg><use href="#warning"/></svg></i>Perlu diperiksa<b>0</b></div>
+      <div data-kind="unknown"><i><svg><use href="#warning"/></svg></i>Gagal terkirim<b>0</b></div>
     </div>
     <header><h3>Kotak masuk</h3><button id="reply-mode" hidden></button></header>
     <div id="whatsapp-inbox" aria-live="polite"><p class="message-empty">Belum ada pesan masuk.</p></div>
