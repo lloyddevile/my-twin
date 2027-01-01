@@ -333,6 +333,9 @@ class WhatsApp {
       case 'assistant': return this.assistant.handle(request)
       case 'status': return this.status()
       case 'start': return this.start(request.number)
+      case 'addContact': return this.addContact(request.number)
+      case 'removeContact': return this.removeContact(request.number)
+      case 'pair': return this.pair(request.number, request.account)
       case 'stop':
         this.stop()
         return this.status()
@@ -346,7 +349,7 @@ async function main() {
   process.umask(0o077)
   // fd 0 is a private, full-duplex Unix socket inherited from Tauri.
   const channel = new Socket({ fd: 0, readable: true, writable: true })
-  const app = new WhatsApp(process.env.MYTWIN_AUTH_DIR, require('lloyddevile-baileys'), require('qrcode'))
+  const app = new WhatsApp(process.env.MYTWIN_AUTH_DIR, require('@whiskeysockets/baileys'), require('qrcode'))
   app.restore()
   setInterval(() => app.assistant.memory.prune(), 3600000).unref()
   channel.on('close', async () => {
