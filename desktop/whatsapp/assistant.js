@@ -123,21 +123,26 @@ class Assistant {
   }
 
   syncMode() {
-    const enabled = automaticModes.has(this.mode) && !sleepTime(this.config) &&
-      this.app.connection === 'open' && this.app.inbox.number && !this.app.isOwner(this.app.inbox.number)
+    const mode = sleepTime(this.config) ? 'sleep' :
+      this.mode === 'smart' ? activity(this.config) : this.mode
+    const enabled = automaticModes.has(mode) && !this.emergency &&
+      this.app.connection === 'open' && this.app.inbox.numbers.length > 0 &&
+      !this.app.inbox.numbers.some(number => this.app.isOwner(number))
     if (enabled && !this.armed) this.armedAt = Math.floor(Date.now() / 1000) * 1000
     if (!enabled && this.armed) this.disarm()
+    return mode
   }
 
   effective() {
-    this.syncMode()
-    return sleepTime(this.config) ? 'sleep' : this.mode
+    return this.syncMode()
   }
 
   status() {
     const mode = this.effective()
     return { mode, base: this.mode, scheduled: mode !== this.mode, armed: this.armed,
-      preview: 'Pesan teks baru diproses Qwen secara berurutan. Tidak ada templat balasan.',
+      queued: this.queue.length, processing: Boolean(this.running), emergency: this.emergency,
+      relationship: this.config.relationship,
+      preview: 'Pesan teks baru memakai Gemini → Grok/xAI → Ollama secara berurutan. Tidak ada templat balasan.',
       memory: this.config.memory, model: this.config.model,
       notice: this.notice, latency: this.latency, version: this.version }
   }
