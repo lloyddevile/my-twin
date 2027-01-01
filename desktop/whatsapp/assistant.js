@@ -1,10 +1,19 @@
 const { execFile } = require('node:child_process')
+const fs = require('node:fs')
+const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { Memory } = require('./memory')
 const media = require('./media')
+const { readOwner, saveOwner, activity } = require('./personality')
 
 const automaticModes = new Set(['busy', 'gaming'])
-const urgent = /darurat|kecelakaan|bunuh diri|tolong segera|putus|rumah sakit|bahaya|sakit|\buang\b|\botp\b|\bpin\b|transfer|mendesak|password|kata sandi/i
+
+function formatReply(value) {
+  const body = (typeof value === 'string' ? value : '')
+    .replace(/^(?:\s*\[\s*asisten ai\s*\]\s*)+/i, '')
+    .replace(/(?:\s*✦)+\s*$/, '').trim()
+  return body ? body + ' ✦' : ''
+}
 
 // Run the Rust model and safety checks for local tests and live replies.
 // Pass chat content through stdin, never via process arguments.
@@ -32,20 +41,61 @@ class Assistant {
     this.generate = generate
     this.queue = []
     this.memory = new Memory(app.authDir)
+    this.modeFile = path.join(app.authDir, 'assistant-mode.txt')
     this.seen = new Set()
     this.load()
   }
 
   load() {
-    this.contact = this.app.inbox.number
-      ? this.app.sessionDir.slice(this.app.authDir.length) + ':' + this.app.inbox.number : ''
-    this.historyRequested = false
+    this.contact = this.contactFor(this.app.inbox.number)
+    this.historyRequested = new Set()
     this.config = this.memory.profile(this.contact)
-    this.mode = 'available'
+    this.mode = this.mode || this.readMode()
     this.notice = ''
-    this.ownReplies = new Set()
+    this.ownReplies ||= new Set()
     this.latency = null
+    this.emergency = null
     this.cancel()
+  }
+
+  readMode() {
+    try {
+      const mode = fs.readFileSync(this.modeFile, 'utf8').trim()
+      return ['available', 'busy', 'gaming', 'focus', 'sleep', 'smart'].includes(mode) ? mode : 'available'
+    } catch {
+      return 'available'
+    }
+  }
+
+  setMode(mode) {
+    this.mode = mode
+    try {
+      fs.writeFileSync(this.modeFile + '.tmp', mode, { mode: 0o600 })
+      fs.renameSync(this.modeFile + '.tmp', this.modeFile)
+    } catch {
+      // Runtime behavior still follows the selected mode if persistence fails.
+    }
+  }
+
+  contactFor(number) {
+    return number ? this.app.sessionDir.slice(this.app.authDir.length) + ':' + number : ''
+  }
+
+  removeContact(number) {
+    const contact = this.contactFor(number)
+    this.queue = this.queue.filter(item => item.number !== number)
+    if (this.running?.item.number === number) {
+      this.running.controller.abort()
+      this.running = null
+    }
+    if (this.contact === contact) {
+      this.contact = this.contactFor(this.app.inbox.number)
+      this.config = this.memory.profile(this.contact)
+      this.historyRequested.delete(contact)
+    }
+    clearTimeout(this.timer)
+    this.timer = null
+    this.schedule()
   }
 
   cancel() {
