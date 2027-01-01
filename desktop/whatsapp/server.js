@@ -77,7 +77,63 @@ class WhatsApp {
     }
   }
 
+  persistContacts() {
+    try {
+      fs.writeFileSync(this.allowedFile + '.tmp', this.inbox.numbers.join('\n') + (this.inbox.numbers.length ? '\n' : ''), { mode: 0o600 })
+      fs.renameSync(this.allowedFile + '.tmp', this.allowedFile)
+      fs.writeFileSync(this.legacyAllowedFile + '.tmp', this.inbox.number, { mode: 0o600 })
+      fs.renameSync(this.legacyAllowedFile + '.tmp', this.legacyAllowedFile)
+    } catch {
+      throw new Error('Daftar kontak gagal disimpan. Periksa izin folder sesi.')
+    }
+  }
+
+  addContact(number) {
+    if (!validNumber(number)) throw new Error('Masukkan 8–15 digit dengan kode negara.')
+    if (this.isOwner(number)) throw new Error(selfError)
+    const first = this.inbox.numbers.length === 0
+    this.inbox.addNumber(number)
+    this.persistContacts()
+    if (first) this.assistant.load()
+    return this.status()
+  }
+
+  replaceContact(number) {
+    if (!validNumber(number)) throw new Error('Masukkan 8–15 digit dengan kode negara.')
+    if (this.isOwner(number)) throw new Error(selfError)
+    this.inbox.setNumbers([number])
+    this.persistContacts()
+    this.assistant.load()
+    return this.status()
+  }
+
+  removeContact(number) {
+    if (!this.inbox.hasNumber(number)) throw new Error('Nomor tidak ada di daftar kontak AI.')
+    this.inbox.removeNumber(number)
+    this.persistContacts()
+    this.assistant.removeContact(number)
+    return this.status()
+  }
+
   start(number) {
+    if (number) this.replaceContact(number)
+    if (this.connection === 'loggedOut') {
+      const dir = fs.mkdtempSync(path.join(this.authDir, 'session-'))
+      fs.writeFileSync(this.sessionFile + '.tmp', path.basename(dir), { mode: 0o600 })
+      fs.renameSync(this.sessionFile + '.tmp', this.sessionFile)
+      this.sessionDir = dir
+      this.assistant.load()
+    }
+    if (['idle', 'error', 'retry', 'loggedOut'].includes(this.connection)) {
+      clearTimeout(this.timer)
+      this.attempt = 0
+      this.connect()
+    }
+    return this.status()
+  }
+
+  legacyStart(number) {
+    if (number) this.addContact(number)
     if (!validNumber(number)) throw new Error('Masukkan 8–15 digit dengan kode negara.')
     if (this.isOwner(number)) throw new Error(selfError)
     const changed = number !== this.inbox.number
@@ -110,14 +166,27 @@ class WhatsApp {
     return this.status()
   }
 
-  stop(state = 'idle') {
-    if (state !== 'retry') this.assistant.mode = 'available'
+  pair(number, accountNumber) {
+    if (!validNumber(accountNumber)) throw new Error('Masukkan nomor akun WhatsApp 8–15 digit dengan kode negara.')
+    this.pairingNumber = accountNumber
+    this.pairingCode = ''
+    const result = this.start(number)
+    return result
+  }
+
+  stop(state = 'idle', preserveMode = false) {
+    if (state !== 'retry' && !preserveMode) this.assistant.setMode('available')
     this.assistant.cancel()
     ++this.generation
     clearTimeout(this.timer)
-    this.inbox.reset(this.inbox.number)
+    this.inbox.reset(this.inbox.numbers)
     this.connection = state
     this.qrDataUrl = ''
+    this.pairingCode = ''
+    if (state !== 'retry') {
+      this.pairingNumber = ''
+      try { fs.rmSync(this.pairingFile, { force: true }) } catch {}
+    }
     const socket = this.socket
     this.socket = null
     socket?.end()
