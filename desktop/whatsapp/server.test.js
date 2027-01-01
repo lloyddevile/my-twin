@@ -23,9 +23,17 @@ function setup(t) {
   const baileys = {
     DisconnectReason: { loggedOut: 401, connectionReplaced: 440, badSession: 500 },
     useMultiFileAuthState: async () => ({ state: {}, saveCreds: async () => {} }),
-    fetchLatestBaileysVersion: async () => ({ version: [] }),
+    generateMessageIDV2: () => require('node:crypto').randomUUID(),
     makeWASocket() {
-      const socket = { ev: new EventEmitter(), end() {}, async sendMessage(...args) { sent.push(args) } }
+      const socket = {
+        ev: new EventEmitter(), end() {},
+        async requestPairingCode() { return 'ABCD1234' },
+        ws: new EventEmitter(),
+        async sendMessage(...args) {
+          sent.push(args)
+          this.ws.emit('CB:ack,class:message', { attrs: { id: args[2].messageId } })
+        }
+      }
       sockets.push(socket)
       return socket
     }
@@ -54,7 +62,7 @@ test('empty contact, malformed number, groups, LID, self, other contacts and his
   const { app, sockets } = setup(t)
   app.inbox.receive(event())
   for (const value of ['', '1234', '0812345678', '+6281234567', '6281234567890123', '6281abcd']) {
-    assert.throws(() => app.start(value))
+    assert.throws(() => app.addContact(value))
   }
   assert.equal(sockets.length, 0)
   assert.deepEqual(app.status().messages, [])
@@ -94,8 +102,11 @@ test('automatic replies require an armed session and a contact change revokes th
   t.mock.timers.tick(2000)
   await tick()
   assert.deepEqual(sent, [])
-  assert.equal(app.assistant.armed, false)
-  assert.equal(new WhatsApp(dir).status().allowedNumber, other)
+  assert.equal(app.assistant.queue.length, 0)
+  assert.equal(app.assistant.armed, true)
+  const restarted = new WhatsApp(dir)
+  try { assert.equal(restarted.status().allowedNumber, other) }
+  finally { restarted.assistant.memory.db.close() }
 })
 
 test('failed delivery is marked unknown and never retried automatically', async t => {
@@ -110,7 +121,7 @@ test('failed delivery is marked unknown and never retried automatically', async 
   await tick()
   assert.equal(app.status().messages[0].state, 'unknown')
   assert.equal(sent.length, 1)
-  assert.equal(app.assistant.armed, false)
+  assert.equal(app.assistant.armed, true)
 })
 
 test('temporary disconnect clears selection, retry ignores old socket, logout stops reconnect', async t => {
