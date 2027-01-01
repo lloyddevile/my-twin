@@ -284,10 +284,14 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <header><h2 id="settings-title">WhatsApp</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header>
   <form id="whatsapp-form">
-    <label for="allowed-number">Nomor pengirim yang diizinkan</label>
+    <label for="allowed-number">Nomor kontak yang dibalas AI</label>
     <input type="text" id="allowed-number" required pattern="[1-9][0-9]{7,14}" maxlength="15" inputmode="numeric" autocomplete="off" placeholder="628123456789" aria-describedby="number-help">
     <p class="hint" id="number-help">Isi nomor orang yang akan mengirim chat ke akunmu. Gunakan 8–15 digit dengan kode negara, misalnya 62812…. Mengganti kontak mengosongkan kotak masuk.</p>
     <button class="primary" id="whatsapp-start">Mulai WhatsApp</button>
+    <label for="pairing-number">Nomor akun WhatsApp (opsional untuk pairing code)</label>
+    <input type="text" id="pairing-number" pattern="[1-9][0-9]{7,14}" maxlength="15" inputmode="numeric" autocomplete="off" placeholder="628123456789" aria-describedby="pairing-help">
+    <p class="hint" id="pairing-help">Masukkan nomor akun yang akan ditautkan, lalu pilih pairing code. Nomor ini berbeda dari nomor pengirim di atas.</p>
+    <button type="button" class="secondary" id="whatsapp-pair">Tautkan dengan pairing code</button>
   </form>
   <output id="whatsapp-status" aria-live="polite"><span id="whatsapp-status-text">Belum dimulai</span></output>
   <p class="hint" id="session-hint">Setelah login pertama, MyTwin menyimpan sesi di perangkat ini dan menyambung kembali saat dibuka.</p>
@@ -299,21 +303,35 @@
 <dialog id="guide" aria-labelledby="guide-title">
   <header><h2 id="guide-title">Cara pakai MyTwin</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header>
   <ol>
-    <li>Buka <b>WhatsApp</b>, masukkan nomor pengirim yang diizinkan, lalu mulai dan pindai QR jika diminta. Saat dibuka kembali, MyTwin memakai sesi yang tersimpan.</li>
+    <li>Buka halaman <b>Kelola WhatsApp</b>. Tautkan akun MyTwin memakai QR atau nomor akun + pairing code. Setelah itu, tambahkan satu atau lebih nomor di daftar <b>Kontak yang dibalas AI</b>.</li>
     <li>Pilih <b>Mode sibuk</b> atau <b>Gaming</b>. AI langsung mengambil alih.</li>
-    <li>Pesan teks baru dari nomor yang dipilih dijawab otomatis. Media dilewati. Pesan mendesak atau balasan dari perangkatmu menghentikan balasan otomatis.</li>
-    <li>Gunakan <b>Uji jawaban</b> untuk mencoba model lokal tanpa mengirim. Balasan ke WhatsApp diberi label [Asisten AI].</li>
+    <li>Pesan teks baru dari kontak di daftar dibalas otomatis saat mode aktif, tanpa persetujuan manual. Media belum dianalisis untuk balasan otomatis. Balasan manual dari perangkatmu tetap mengambil alih.</li>
+    <li>Gunakan <b>Uji jawaban</b> untuk mencoba alur AI tanpa mengirim. Saat Sibuk/Gaming aktif, balasan teks langsung dikirim otomatis tanpa persetujuan manual.</li>
   </ol>
   <p class="hint">Aktivitas menghitung hingga 50 pesan dalam sesi ini. Memutus koneksi atau mengganti kontak mengosongkan daftar.</p>
 </dialog>
 <dialog id="simulation-dialog" aria-labelledby="simulation-title">
   <header><h2 id="simulation-title">Uji jawaban lokal</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header>
+  <details id="practice">
+    <summary>Latihan percakapan · Bahasa Indonesia</summary>
+    <select id="scene" aria-label="Situasi latihan"><option>Rapat komisariat</option><option>Teman curhat</option></select>
+    <select id="role" aria-label="Peranmu"><option>Kamu sebagai asisten</option><option>Kamu sebagai kontak</option></select>
+    <p id="turns" aria-live="polite"></p>
+    <p id="coach" class="hint" aria-live="polite"></p>
+    <textarea id="attempt" maxlength="200" aria-label="Respons latihan" placeholder="Balas dengan bahasamu sendiri"></textarea>
+    <button id="advance" class="primary">Cek respons</button>
+    <button id="retry">Ulangi</button>
+    <button id="adopt" hidden>Tinjau di Gaya balas</button>
+    <button id="compare" hidden>Coba pesan di Qwen</button>
+  </details>
   <label for="simulation-input">Contoh pesan</label>
   <textarea id="simulation-input" maxlength="2000" placeholder="Tulis pesan untuk diuji"></textarea>
   <button class="primary" id="run-simulation">Jalankan uji</button>
   <p id="simulation-result" class="bubble" aria-live="polite"></p>
 </dialog>
 <script src="app.js"></script>
+<script src="workspace.js"></script>
 <script src="dashboard.js"></script>
+<script src="practice.js"></script>
 </body>
 </html>
