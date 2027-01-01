@@ -54,7 +54,7 @@ if ! ollama list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -Fxq "qwen2.5:1.5b
 fi
 
 WHATSAPP_DIR="$ROOT/desktop/whatsapp"
-if [[ ! -d "$WHATSAPP_DIR/node_modules/lloyddevile-baileys" || ! -d "$WHATSAPP_DIR/node_modules/qrcode" ]]; then
+if [[ ! -d "$WHATSAPP_DIR/node_modules/@whiskeysockets/baileys" || ! -d "$WHATSAPP_DIR/node_modules/qrcode" ]]; then
   echo "Memasang dependensi WhatsApp..."
   (cd "$WHATSAPP_DIR" && npm install)
 fi
