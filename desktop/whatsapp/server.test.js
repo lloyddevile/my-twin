@@ -304,7 +304,7 @@ test('busy activates AI, skips media, takeover cancels pending reply', async t =
   assert.equal(app.assistant.mode, 'available')
   option(app, 'mode', { mode: 'gaming' })
   ev.emit('messages.upsert', incoming('6', 'Ini darurat!'))
-  assert.ok(!app.assistant.armed)
+  assert.ok(app.assistant.armed)
   assert.match(app.assistant.notice, /penting/)
   assert.equal(sent.length, 0)
 })
@@ -323,8 +323,57 @@ test('automatic AI reply is sent once after a short queue delay', async t => {
   await tick()
   assert.equal(sent.length, 1)
   assert.equal(sent[0][0], jid)
-  assert.match(app.status().messages[0].reply, /^\[Asisten AI\]/)
+  assert.equal(app.status().messages[0].reply, 'Jawaban untuk Lagi sibuk? ✦')
   assert.equal(app.status().messages[0].state, 'sent')
+})
+
+test('LID routing preserves the chat and only a matching server ACK completes delivery', async t => {
+  const { app, ev } = await connected(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  app.assistant.generate = async () => ({ reply: text })
+  const lid = '123456789012345@lid'
+  const socket = app.socket
+  socket.signalRepository = { lidMapping: { getPNForLID: async () => jid } }
+  let id
+  socket.sendMessage = async (target, content, opts) => {
+    assert.equal(target, lid)
+    id = opts.messageId
+  }
+  option(app, 'mode', { mode: 'busy' })
+  ev.emit('messages.upsert', event('lid-in', lid))
+  await tick()
+  t.mock.timers.tick(2000)
+  await tick()
+  assert.ok(id)
+  const ack = 'CB:ack,class:message'
+  socket.ws.emit(ack, { attrs: { id: 'unrelated' } })
+  await tick()
+  assert.equal(app.status().messages[0].state, 'sending')
+  socket.ws.emit(ack, { attrs: { id } })
+  await tick()
+  assert.equal(app.status().messages[0].state, 'sent')
+  assert.equal(socket.ws.listenerCount(ack), 0)
+  ev.emit('messages.upsert', incoming(id, 'normalized echo', true))
+  const update = incoming('sync', '', true)
+  update.messages[0].message = { protocolMessage: {} }
+  ev.emit('messages.upsert', update)
+  assert.equal(app.assistant.armed, true)
+})
+
+test('a negative ACK is never marked sent and never disables busy mode', async t => {
+  const { app, ev } = await connected(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  app.assistant.generate = async () => ({ reply: text })
+  app.socket.sendMessage = async (_, __, { messageId }) => {
+    app.socket.ws.emit('CB:ack,class:message', { attrs: { id: messageId, error: '400' } })
+  }
+  option(app, 'mode', { mode: 'busy' })
+  ev.emit('messages.upsert', incoming('reject', 'Halo'))
+  t.mock.timers.tick(2000)
+  await tick()
+  assert.equal(app.status().messages[0].state, 'unknown')
+  assert.match(app.status().messages[0].reason, /400/)
+  assert.equal(app.assistant.armed, true)
 })
 
 test('summary requires explicit review, stale summaries cannot restore erased data', async t => {
