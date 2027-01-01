@@ -159,6 +159,35 @@ test('QR is generated as PNG and late QR completion cannot overwrite connected s
   assert.equal(app.connection, 'idle')
 })
 
+test('pairing code links the account without replacing the allowed contact number', async t => {
+  const { app } = setup(t)
+  app.pair(number, other)
+  await new Promise(resolve => setTimeout(resolve, 1600))
+  assert.equal(app.connection, 'pairing')
+  assert.equal(app.status().pairingCode, 'ABCD1234')
+  assert.equal(app.status().allowedNumber, number)
+  app.stop()
+})
+
+test('multiple contacts can be added and receive automatic replies', async t => {
+  const { app, ev, sent } = await connected(t)
+  app.addContact(other)
+  assert.deepEqual(app.status().allowedNumbers, [number, other])
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(app.assistant, 'generate', async input => ({ reply: '[Asisten AI] ' + input.text }))
+  option(app, 'mode', { mode: 'busy' })
+  ev.emit('messages.upsert', incoming('contact-a', 'Halo dari pertama'))
+  const second = incoming('contact-b', 'Halo dari kedua')
+  second.messages[0].key.remoteJid = other + '@s.whatsapp.net'
+  ev.emit('messages.upsert', second)
+  t.mock.timers.tick(2000)
+  await tick()
+  t.mock.timers.tick(2000)
+  await tick()
+  assert.equal(sent.length, 2)
+  assert.deepEqual(sent.map(([target]) => target).sort(), [jid, other + '@s.whatsapp.net'].sort())
+})
+
 test('relink uses a fresh directory only after explicit start and preserves previous credentials', async t => {
   const { app, dir, sockets, ev } = await connected(t)
   fs.writeFileSync(path.join(dir, 'creds.json'), 'old')
@@ -167,7 +196,9 @@ test('relink uses a fresh directory only after explicit start and preserves prev
   assert.equal(app.start(number).connection, 'connecting')
   await tick()
   assert.notEqual(app.sessionDir, dir)
-  assert.equal(new WhatsApp(dir).sessionDir, app.sessionDir)
+  const restarted = new WhatsApp(dir)
+  try { assert.equal(restarted.sessionDir, app.sessionDir) }
+  finally { restarted.assistant.memory.db.close() }
   assert.equal(fs.readFileSync(path.join(dir, 'creds.json'), 'utf8'), 'old')
   assert.equal(sockets.length, 2)
 })
@@ -175,14 +206,14 @@ test('relink uses a fresh directory only after explicit start and preserves prev
 test('stop cancels a delayed connection and scheduled retries', async t => {
   const { app, sockets } = setup(t)
   let resume
-  app.baileys.fetchLatestBaileysVersion = () => new Promise(resolve => { resume = resolve })
+  app.baileys.useMultiFileAuthState = () => new Promise(resolve => { resume = resolve })
   app.start(number)
   await tick()
   app.stop()
-  resume({ version: [] })
+  resume({ state: {} })
   await tick()
   assert.equal(sockets.length, 0)
-  app.baileys.fetchLatestBaileysVersion = async () => { throw new Error('offline') }
+  app.baileys.useMultiFileAuthState = async () => { throw new Error('offline') }
   app.start(number)
   await tick()
   assert.equal(app.connection, 'retry')
