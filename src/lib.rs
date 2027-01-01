@@ -276,12 +276,242 @@ fn call_ollama(body: Value) -> Result<Value, String> {
         .build()
         .new_agent();
     let mut res = agent
-        .post("http://127.0.0.1:11434/api/chat")
+        .post(&url)
         .send_json(&body)
         .map_err(|_| format!("Periksa ollama serve dan jalankan ollama pull {model}."))?;
     res.body_mut()
         .read_json()
         .map_err(|_| "Respons Ollama tidak valid.".into())
+}
+
+struct ProviderConfig {
+    gemini_key: Option<String>,
+    gemini_url: String,
+    grok_key: Option<String>,
+    grok_model: String,
+    grok_url: String,
+    ollama_url: String,
+}
+
+fn provider_file_candidates() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(path) = std::env::var_os("MYTWIN_PROVIDER_FILE") {
+        paths.push(PathBuf::from(path));
+    }
+    if let Some(data) = std::env::var_os("MYTWIN_DATA") {
+        paths.push(PathBuf::from(data).join("providers.env"));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        paths.push(PathBuf::from(&home).join(".config/mytwin/providers.env"));
+        paths.push(PathBuf::from(&home).join(".mytwin-server/providers.env"));
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        paths.push(PathBuf::from(appdata).join("MyTwin/providers.env"));
+    }
+    if let Some(userprofile) = std::env::var_os("USERPROFILE") {
+        paths.push(PathBuf::from(userprofile).join(".mytwin-server/providers.env"));
+    }
+    paths
+}
+
+fn provider_values() -> HashMap<String, String> {
+    let mut values = HashMap::new();
+    for path in provider_file_candidates() {
+        let Ok(contents) = fs::read_to_string(path) else { continue };
+        for line in contents.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') { continue }
+            let Some((key, value)) = line.split_once('=') else { continue };
+            let key = key.trim().to_ascii_uppercase();
+            if !key.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_') {
+                continue;
+            }
+            let value = value.trim().trim_matches(['"', '\'']);
+            if !value.is_empty() { values.insert(key, value.to_owned()); }
+        }
+        // The first existing file is authoritative, so a desktop override cannot
+        // accidentally inherit a second machine's credentials.
+        break;
+    }
+    for key in [
+        "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_BASE_URL", "GROK_API_KEY",
+        "XAI_API_KEY", "GROK_MODEL", "XAI_MODEL", "GROK_BASE_URL", "XAI_BASE_URL",
+        "GROQ_API_KEY", "GROQ_MODEL", "GROQ_BASE_URL", "OLLAMA_BASE_URL",
+    ] {
+        if let Ok(value) = std::env::var(key) {
+            if !value.trim().is_empty() { values.insert(key.to_owned(), value); }
+        }
+    }
+    values
+}
+
+fn first_value(values: &HashMap<String, String>, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| values.get(*key).cloned())
+}
+
+fn provider_config() -> ProviderConfig {
+    let values = provider_values();
+    let gemini_model = first_value(&values, &["GEMINI_MODEL"]).unwrap_or_else(|| "gemini-3.5-flash-lite".into());
+    let gemini_url = first_value(&values, &["GEMINI_BASE_URL"])
+        .unwrap_or_else(|| format!("https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent"));
+    let configured_grok_key = first_value(&values, &["GROK_API_KEY", "XAI_API_KEY"]);
+    // Groq keys use the `gsk_` prefix. Accepting one under GROK_API_KEY keeps
+    // setup forgiving, but routes it to Groq rather than xAI.
+    let (xai_key, groq_key) = match configured_grok_key {
+        Some(key) if key.starts_with("gsk_") => (None, Some(key)),
+        Some(key) => (Some(key), first_value(&values, &["GROQ_API_KEY"])),
+        None => (None, first_value(&values, &["GROQ_API_KEY"])),
+    };
+    let grok_key = xai_key.clone().or(groq_key.clone());
+    let grok_model = if xai_key.is_some() {
+        first_value(&values, &["GROK_MODEL", "XAI_MODEL"])
+            .unwrap_or_else(|| "grok-4.6".into())
+    } else {
+        first_value(&values, &["GROQ_MODEL"])
+            .unwrap_or_else(|| "qwen/qwen3.8-27b".into())
+    };
+    let grok_url = first_value(&values, &["GROK_BASE_URL", "XAI_BASE_URL"])
+        .or_else(|| first_value(&values, &["GROQ_BASE_URL"]))
+        .unwrap_or_else(|| if xai_key.is_some() {
+            "https://api.x.ai/v1/responses".into()
+        } else {
+            "https://api.groq.com/openai/v1/chat/completions".into()
+        });
+    ProviderConfig {
+        gemini_key: first_value(&values, &["GEMINI_API_KEY"]),
+        gemini_url,
+        grok_key,
+        grok_model,
+        grok_url,
+        ollama_url: first_value(&values, &["OLLAMA_BASE_URL"])
+            .unwrap_or_else(|| "http://127.0.0.1:11434/api/chat".into()),
+    }
+}
+
+fn http_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .proxy(None)
+        // The VPS has no working IPv6 route; avoid waiting for the AAAA
+        // address before trying the reachable IPv4 endpoint.
+        .ip_family(ureq::config::IpFamily::Ipv4Only)
+        .max_redirects(0)
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_global(Some(Duration::from_secs(120)))
+        .build()
+        .new_agent()
+}
+
+fn request_json(
+    request: ureq::RequestBuilder<ureq::typestate::WithBody>,
+    body: &Value,
+    invalid: &str,
+) -> Result<Value, String> {
+    match request.send_json(body) {
+        Ok(mut response) => response.body_mut().read_json().map_err(|_| invalid.into()),
+        Err(ureq::Error::StatusCode(code)) => Err(format!("HTTP {code}")),
+        Err(_) => Err("provider tidak dapat dihubungi".into()),
+    }
+}
+
+fn messages_for_gemini(body: &Value) -> (String, Vec<Value>) {
+    let mut system = String::new();
+    let mut contents = Vec::new();
+    for message in body["messages"].as_array().into_iter().flatten() {
+        let text = message["content"].as_str().unwrap_or_default();
+        if text.is_empty() { continue }
+        if message["role"] == "system" {
+            if !system.is_empty() { system.push('\n'); }
+            system.push_str(text);
+        } else {
+            let role = if message["role"] == "assistant" { "model" } else { "user" };
+            contents.push(json!({"role":role,"parts":[{"text":text}]}));
+        }
+    }
+    (system, contents)
+}
+
+fn call_gemini(body: &Value, config: &ProviderConfig, key: &str) -> Result<Value, String> {
+    let (system, contents) = messages_for_gemini(body);
+    let mut request = json!({
+        "contents": contents,
+        "generationConfig": {
+            "temperature": body["options"]["temperature"].as_f64().unwrap_or(0.25),
+            "maxOutputTokens": body["options"]["num_predict"].as_u64().unwrap_or(100)
+        }
+    });
+    if !system.is_empty() {
+        request["systemInstruction"] = json!({"parts":[{"text":system}]});
+    }
+    let response = request_json(
+        http_agent().post(&config.gemini_url).header("x-goog-api-key", key),
+        &request,
+        "Respons Gemini tidak valid.",
+    )?;
+    let text = response["candidates"][0]["content"]["parts"]
+        .as_array()
+        .map(|parts| parts.iter().filter_map(|part| part["text"].as_str()).collect::<String>())
+        .unwrap_or_default();
+    if text.trim().is_empty() { return Err("Gemini mengembalikan jawaban kosong.".into()) }
+    Ok(json!({"message":{"content":text},"done_reason":"stop"}))
+}
+
+fn call_grok(body: &Value, config: &ProviderConfig, key: &str) -> Result<Value, String> {
+    let responses_api = config.grok_url.trim_end_matches('/').ends_with("/responses");
+    let request = if responses_api {
+        json!({
+            "model": config.grok_model,
+            "input": body["messages"].clone(),
+            "max_output_tokens": body["options"]["num_predict"].as_u64().unwrap_or(100),
+            "store": false
+        })
+    } else {
+        json!({
+            "model": config.grok_model,
+            "messages": body["messages"].clone(),
+            "temperature": body["options"]["temperature"].as_f64().unwrap_or(0.25),
+            "max_tokens": body["options"]["num_predict"].as_u64().unwrap_or(100),
+            "stream": false
+        })
+    };
+    let response = request_json(
+        http_agent().post(&config.grok_url).header("Authorization", &format!("Bearer {key}")),
+        &request,
+        "Respons Grok tidak valid.",
+    )?;
+    let text = if responses_api {
+        response["output"].as_array().into_iter().flatten()
+            .filter(|item| item["type"] == "message")
+            .flat_map(|item| item["content"].as_array().into_iter().flatten())
+            .filter(|part| part["type"] == "output_text")
+            .filter_map(|part| part["text"].as_str())
+            .collect::<String>()
+    } else {
+        response["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_owned()
+    };
+    if text.trim().is_empty() { return Err("Grok mengembalikan jawaban kosong.".into()) }
+    Ok(json!({"message":{"content":text},"done_reason":"stop"}))
+}
+
+fn call_with_fallback(body: Value) -> Result<Value, String> {
+    let config = provider_config();
+    let mut failures = Vec::new();
+    if let Some(key) = config.gemini_key.as_deref() {
+        match call_gemini(&body, &config, key) {
+            Ok(response) => return Ok(response),
+            Err(error) => failures.push(format!("Gemini: {error}")),
+        }
+    }
+    if let Some(key) = config.grok_key.as_deref() {
+        match call_grok(&body, &config, key) {
+            Ok(response) => return Ok(response),
+            Err(error) => failures.push(format!("Grok: {error}")),
+        }
+    }
+    match call_ollama(body) {
+        Ok(response) => Ok(response),
+        Err(error) if failures.is_empty() => Err(error),
+        Err(error) => Err(format!("{}; Ollama: {error}", failures.join("; "))),
+    }
 }
 
 #[cfg(test)]
