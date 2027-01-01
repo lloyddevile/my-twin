@@ -24,16 +24,36 @@
   <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></symbol>
 </svg>
 <nav aria-label="Navigasi utama">
-  <button data-page="home" aria-current="page">Beranda</button>
-  <button data-page="history">Percakapan</button>
+  <button id="more-pages" aria-haspopup="dialog" aria-controls="page-menu" aria-label="Buka menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  <strong id="nav-title">MyTwin</strong>
+  <span id="nav-status">WhatsApp</span>
+  <button id="nav-inbox" aria-label="Buka Inbox"><svg aria-hidden="true"><use href="#mail"/></svg></button>
+</nav>
+<dialog id="page-menu" aria-labelledby="menu-heading">
+  <header><h2 id="menu-heading">MyTwin</h2><button class="circle" data-close aria-label="Tutup"><svg><use href="#close"/></svg></button></header>
+  <h3>Utama</h3>
+  <div class="menu-grid">
+  <button data-page="home" aria-current="page"><svg aria-hidden="true"><path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Beranda</button>
+  <button data-page="live"><svg aria-hidden="true"><use href="#mail"/></svg>Inbox</button>
+  <button data-page="whatsapp"><svg aria-hidden="true"><use href="#wa"/></svg>WhatsApp</button>
+  <button data-page="modes"><svg aria-hidden="true"><use href="#moon"/></svg>Mode</button>
+  </div>
+  <h3>Personalisasi AI</h3>
+  <div class="menu-grid">
+  <button data-page="owner">Kepribadian</button>
+  <button data-page="training">Pusat latihan</button>
   <button data-page="memory">Memori</button>
   <button data-page="style">Gaya balas</button>
-  <button data-page="modes">Mode</button>
+  </div>
+  <h3>Aktivitas &amp; akun</h3>
+  <div class="menu-grid">
+  <button data-page="history">Percakapan</button>
   <button data-page="analytics">Analitik</button>
   <button data-page="preferences">Pengaturan</button>
   <button data-page="system">Sistem</button>
-</nav>
-<aside id="alerts" hidden><span id="notice" role="status"></span><button id="takeover">Ambil alih</button></aside>
+  </div>
+</dialog>
+<aside id="alerts" hidden><span id="notice" role="alert"></span><button id="inspect-alert" hidden>Lihat pesan</button><button id="takeover">Ambil alih</button></aside>
 <div id="toast" role="alert" hidden></div>
 <div id="workspace" hidden>
   <div class="sheet-title">
