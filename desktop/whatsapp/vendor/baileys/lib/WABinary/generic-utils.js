@@ -52,7 +52,14 @@ exports.getBinaryNodeChildUInt = getBinaryNodeChildUInt;
 const assertNodeErrorFree = (node) => {
     const errNode = getBinaryNodeChild(node, 'error')
     if (errNode) {
-        throw new boom_1.Boom(errNode.attrs.text || 'Unknown error', { data: +errNode.attrs.code })
+        throw new boom_1.Boom(errNode.attrs.text || 'Unknown error', {
+            data: {
+                serverCode: Number(errNode.attrs.code),
+                node: node.tag,
+                xmlns: node.attrs?.xmlns,
+                type: node.attrs?.type
+            }
+        })
     }
 }
 exports.assertNodeErrorFree = assertNodeErrorFree;
