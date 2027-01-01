@@ -270,32 +270,33 @@ class Assistant {
 
   owner(item) {
     const text = item.message?.conversation || item.message?.extendedTextMessage?.text
-    if (item.key.remoteJid !== this.app.inbox.number + '@s.whatsapp.net') return
-    if (text && this.ownReplies?.has(text)) {
-      this.ownReplies.delete(text)
-      return
-    }
+    if (!this.app.inbox.hasNumber(item.number)) return
+    if (this.ownReplies.has(item.key?.id)) return
+    // Protocol updates and delivery notifications are not manual replies.
+    if (!text && !['audio', 'video', 'image', 'document', 'sticker', 'location', 'contact']
+      .some(kind => item.message?.[kind + 'Message'])) return
     this.disarm()
     this.job = null
-    this.mode = 'available'
+    this.setMode('available')
     this.version = randomUUID()
     this.notice = 'Balasan dari perangkatmu terdeteksi. Kendali manual aktif.'
-    if (text && item.key.id) this.memory.add(this.contact, item.key.id, 'pemilik', text)
+    if (text && item.key.id) this.memory.add(this.contactFor(item.number), item.key.id, 'pemilik', text)
   }
 
   async process(job, id, sample) {
     try {
       if (sample !== undefined) {
-        const result = await this.generate({ text: sample, config: this.config,
+        const result = await this.generate({ text: sample, config: this.config, preview: !job.asContact,
           mode: this.mode === 'gaming' ? 'gaming' : 'busy' })
-        job.result = result.reply
+        job.result = formatReply(result.reply)
         job.error = result.error
       } else if (id) {
         const item = this.app.inbox.source(id)
+        const config = item.config || this.memory.profile(this.contactFor(item.number))
         if (!item.kind) throw new Error('Pilih media.')
-        const raw = await media.analyze(item, this.app.baileys, this.config.vision)
+        const raw = await media.analyze(item, this.app.baileys, config.vision)
         if (job !== this.job) return
-        const text = item.kind === 'audio' ? raw : await media.describe(raw, this.config.model)
+        const text = item.kind === 'audio' ? raw : await media.describe(raw, config.model)
         if (job !== this.job || this.app.inbox.source(id) !== item) return
         item.analysis = text
         item.raw = raw
