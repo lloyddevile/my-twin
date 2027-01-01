@@ -8,11 +8,16 @@ const whatsappStatusText = document.querySelector('#whatsapp-status-text')
 const whatsappQr = document.querySelector('#whatsapp-qr')
 const whatsappQrWrap = document.querySelector('#whatsapp-qr-wrap')
 const allowedNumber = document.querySelector('#allowed-number')
+const pairingNumber = document.querySelector('#pairing-number')
+const pairingButton = document.querySelector('#whatsapp-pair')
+const pageQr = document.querySelector('#wa-page-qr')
+const pageQrWrap = document.querySelector('#wa-page-qr-wrap')
 const whatsappInbox = document.querySelector('#whatsapp-inbox')
 const stopButton = document.querySelector('#whatsapp-stop')
 const feedback = document.querySelector('#feedback')
 const help = document.querySelector('#message-help')
-const invoke = (name, args = {}) => window.__TAURI__.core.invoke(name, args)
+const invoke = (name, args = {}) => window.myTwinWeb
+  ? window.myTwinWeb(name, args) : window.__TAURI__.core.invoke(name, args)
 const byId = id => document.getElementById(id)
 const api = (op, data = {}) => invoke('assistant', { op, data })
 
@@ -22,14 +27,14 @@ const resetButton = document.querySelector('#reset-button')
 const refreshButton = document.querySelector('#refresh-button')
 const connectionLabel = document.querySelector('#connection-label')
 
-let status = { connection: 'idle', allowedNumber: '', messages: [] }
+let status = { connection: 'idle', allowedNumber: '', allowedNumbers: [], messages: [] }
 let selected = null
 let configuring = false
 let revision = 0
 let pollTimer
 let pollVersion = 0
 
-document.querySelector('#settings-button').addEventListener('click', () => settings.showModal())
+document.querySelector('#settings-button').addEventListener('click', () => openPage('whatsapp'))
 document.querySelector('#guide-button').addEventListener('click', () => document.querySelector('#guide').showModal())
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => button.closest('dialog').close())
