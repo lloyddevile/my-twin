@@ -322,7 +322,7 @@ byId('run-simulation').addEventListener('click', async () => {
   if (!text) return toast('Tulis contoh pesan terlebih dahulu.')
   const button = byId('run-simulation')
   button.disabled = true
-  byId('simulation-result').textContent = 'Menjalankan Qwen lokal…'
+  byId('simulation-result').textContent = 'Menjalankan alur AI…'
   try {
     const result = await runJob('simulate', {
       number: status.allowedNumber, version: status.assistant.version, text
