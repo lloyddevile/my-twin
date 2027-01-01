@@ -442,7 +442,7 @@ test('startup waits for initial pairing and ignores an incomplete login', async 
 
 test('saved login reconnects on next launch, stops on logout and uses the new session after re-pairing', async t => {
   const { app, dir, sockets } = setup(t)
-  const auth = require('lloyddevile-baileys/lib/Utils/use-multi-file-auth-state').useMultiFileAuthState
+  const auth = require('@whiskeysockets/baileys').useMultiFileAuthState
   app.baileys.useMultiFileAuthState = auth
   const credentials = []
   const make = app.baileys.makeWASocket
@@ -459,7 +459,6 @@ test('saved login reconnects on next launch, stops on logout and uses the new se
   }
   function reopen() {
     const next = new WhatsApp(dir, app.baileys, app.qr)
-    t.after(() => { next.stop(); next.assistant.memory.db.close() })
     next.restore()
     return next
   }
@@ -495,6 +494,10 @@ test('saved login reconnects on next launch, stops on logout and uses the new se
   await waitForSocket(4)
   assert.equal(restored.sessionDir, revoked.sessionDir)
   assert.deepEqual(credentials[3].me, credentials[2].me)
+  for (const instance of [next, revoked, restored]) {
+    instance.stop()
+    instance.assistant.memory.db.close()
+  }
 })
 
 test('own login number is flagged after pairing and corrected without reconnecting', async t => {
@@ -505,7 +508,7 @@ test('own login number is flagged after pairing and corrected without reconnecti
   socket.user = { id: number + ':7@s.whatsapp.net' }
   socket.ev.emit('connection.update', { connection: 'open' })
   assert.equal(app.status().selfContact, true)
-  assert.throws(() => option(app, 'mode', { mode: 'busy' }), /pengirim/)
+  assert.throws(() => option(app, 'mode', { mode: 'busy' }), /kontak lain/)
   socket.ev.emit('messages.upsert', event('ignored', other + '@s.whatsapp.net'))
   assert.equal(app.status().messages.length, 0)
   assert.equal(app.start(other).selfContact, false)
@@ -532,7 +535,7 @@ test('busy alone answers consecutive questions without UI polling', async t => {
     t.mock.timers.tick(2000)
     await tick()
   }
-  assert.deepEqual(sent.map(call => call[1].text), ['[Asisten AI] Apa kabar?', '[Asisten AI] Lagi apa?'])
+  assert.deepEqual(sent.map(call => call[1].text), ['Apa kabar? ✦', 'Lagi apa? ✦'])
 })
 
 test('history is context only, ordered by message time and isolated by number', async t => {
@@ -558,4 +561,86 @@ test('history is context only, ordered by message time and isolated by number', 
   option(app, 'clear')
   ev.emit('messaging-history.set', { messages: [old] })
   assert.equal(option(app, 'history').rows.length, 0)
+})
+
+test('weekly activity follows the starting day across midnight', () => {
+  const { activity } = require('./personality')
+  const config = { from: '22:00', until: '02:00', period: 'hari kerja', activity: 'busy' }
+  const at = (day, hour) => new Date(2027, 0, day, hour)
+  assert.equal(activity(config, at(1, 22)), 'busy')
+  assert.equal(activity(config, at(2, 1)), 'busy')
+  assert.equal(activity(config, at(2, 2)), 'available')
+  assert.equal(activity(config, at(2, 23)), 'available')
+  assert.equal(activity({ ...config, period: 'akhir pekan' }, at(2, 23)), 'busy')
+})
+
+test('smart schedule respects sleep, queues only in window and takeover stays manual', async t => {
+  const { app, ev } = await connected(t)
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2027, 0, 4, 13, 59).getTime() })
+  option(app, 'save', {config: {...app.assistant.config, activity:'busy', schedule:true, start:'15:00', end:'15:30'}})
+  assert.equal(option(app, 'mode', {mode:'smart'}).armed, false)
+  t.mock.timers.tick(60000)
+  assert.equal(app.status().assistant.armed, true)
+  ev.emit('messages.upsert', incoming('window', 'Halo'))
+  assert.equal(app.status().assistant.queued, 1)
+  t.mock.timers.setTime(new Date(2027, 0, 4, 15, 0).getTime())
+  assert.equal(app.status().assistant.mode, 'sleep')
+  assert.equal(app.status().assistant.queued, 0)
+  option(app, 'takeover')
+  t.mock.timers.setTime(new Date(2027, 0, 4, 15, 31).getTime())
+  assert.equal(app.status().assistant.mode, 'available')
+})
+
+test('important messages notify without blocking automatic replies', async t => {
+  const { app, ev, sent } = await connected(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let finish
+  t.mock.method(app.assistant, 'generate', () => new Promise(resolve => { finish = resolve }))
+  option(app, 'save', { config: {...app.assistant.config, keywords:'telepon balik, hubungi ibu'} })
+  option(app, 'mode', {mode:'busy'})
+  ev.emit('messages.upsert', incoming('before','Halo'))
+  t.mock.timers.tick(2000)
+  assert.equal(app.status().assistant.processing, true)
+  ev.emit('messages.upsert', incoming('urgent1','TELEPON BALIK ya'))
+  assert.equal(app.status().messages[0].important, true)
+  ev.emit('messages.upsert', incoming('urgent2','darurat'))
+  assert.equal(app.status().messages[0].important, true)
+  assert.equal(app.status().assistant.queued, 2)
+  finish({reply:text})
+  await tick()
+  assert.equal(sent.length, 1)
+  assert.equal(app.status().assistant.armed, true)
+})
+
+test('training examples and relationship are contact scoped and simulation excludes private profile', async t => {
+  const { app } = await connected(t)
+  const corrections = [{prompt:'Halo', answer:'Selamat pagi, Pak.'}]
+  const config = {...app.assistant.config, corrections, relationship:'dosen'}
+  option(app, 'save', {config})
+  assert.throws(() => option(app, 'save', {config:{...config, corrections:Array(13).fill(corrections[0])}}))
+  let received
+  t.mock.method(app.assistant, 'generate', async input => { received = input; return {reply:text} })
+  option(app, 'simulate', {text:'Halo', asContact:true})
+  await tick()
+  assert.equal(received.preview, false)
+  assert.equal(received.config.relationship, 'dosen')
+  app.start(other)
+  assert.deepEqual(app.assistant.config.corrections, [])
+  assert.equal(app.assistant.config.relationship, 'umum')
+  app.start(number)
+  assert.deepEqual(app.assistant.config.corrections, corrections)
+})
+
+test('owner editor preserves extra keys and rejects stale or invalid updates', t => {
+  const {readOwner, saveOwner} = require('./personality')
+  const {dir} = setup(t)
+  const file = path.join(dir, 'test-owner.json')
+  fs.writeFileSync(file, JSON.stringify({extra:'keep'}))
+  const {revision} = readOwner(file)
+  const owner = { identity:'Test', study:'', roles:'', classes:'', evening:'', private:{ birth:'', partner:'', sleep:'' } }
+  saveOwner({owner,revision},file)
+  assert.equal(readOwner(file).owner.extra,'keep')
+  assert.throws(() => saveOwner({owner,revision},file))
+  assert.throws(() => saveOwner({owner:{...owner, identity:1},revision:readOwner(file).revision},file))
+  assert.equal(readOwner(file).owner.identity,'Test')
 })
