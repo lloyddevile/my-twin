@@ -63,6 +63,60 @@
     <img src="cat.svg" alt="">
   </div>
   <div class="sheet">
+    <section id="whatsapp" hidden>
+      <header><h3>Akun saya</h3><output id="wa-page-status" aria-live="polite">Belum terhubung</output></header>
+      <div id="link-account">
+      <p class="hint">Pakai nomor WhatsApp milikmu atau pindai QR dari Perangkat tertaut.</p>
+      <label>Nomor akun untuk pairing code<input id="wa-account-number" pattern="[1-9][0-9]{7,14}" maxlength="15" inputmode="numeric" placeholder="628123456789"></label>
+      <button type="button" class="primary" id="wa-pair-page">Minta pairing code</button>
+      <button type="button" class="primary secondary" id="wa-start-qr">Tautkan dengan QR</button>
+      <div id="wa-page-qr-wrap"><img id="wa-page-qr" alt="QR untuk menautkan akun WhatsApp"></div>
+      <p id="wa-pair-code" class="bubble" aria-live="polite">Pairing code atau QR akan muncul di sini.</p>
+      </div>
+      <h3>Kontak yang dibalas AI</h3>
+      <p class="hint">Saat Sibuk atau Gaming, AI hanya membalas nomor di daftar ini. Gunakan kode negara, misalnya 62.</p>
+      <form id="contact-form" class="pair">
+        <input id="contact-number" required pattern="[1-9][0-9]{7,14}" maxlength="15" inputmode="numeric" placeholder="628123456789" aria-label="Nomor kontak AI">
+        <button class="primary">Tambah kontak</button>
+      </form>
+      <div id="contact-list"></div>
+      <button type="button" class="primary secondary" id="wa-stop-page">Putuskan koneksi</button>
+    </section>
+    <section id="live" hidden>
+      <div id="live-stats" class="metrics"></div>
+      <button id="manual" class="primary">Ambil alih percakapan</button>
+      <p class="hint">Antrean dan pembuatan balasan akan dihentikan. Pesan yang sudah mulai dikirim tidak bisa ditarik. Balas langsung di WhatsApp.</p>
+      <h3>Inbox langsung</h3>
+      <div id="live-list"></div>
+    </section>
+    <section id="owner" hidden>
+      <form id="owner-form">
+        <h3>Profil bersama</h3>
+        <p class="hint">Berlaku untuk semua kontak. Tulis hanya informasi yang boleh diketahui orang lain.</p>
+        <label>Identitas dan panggilan<textarea data-owner="identity" maxlength="500"></textarea></label>
+        <label>Pendidikan<textarea data-owner="study" maxlength="500"></textarea></label>
+        <label>Pekerjaan dan organisasi<textarea data-owner="roles" maxlength="500"></textarea></label>
+        <label>Kuliah dan liburan<textarea data-owner="classes" maxlength="500"></textarea></label>
+        <label>Kegiatan malam<textarea data-owner="evening" maxlength="500"></textarea></label>
+        <h3>Pribadi · hanya simulasi</h3>
+        <label>Kelahiran<textarea data-private="birth" maxlength="500"></textarea></label>
+        <label>Pasangan<textarea data-private="partner" maxlength="500"></textarea></label>
+        <label>Kebiasaan tidur<textarea data-private="sleep" maxlength="500"></textarea></label>
+        <button class="primary">Simpan kepribadian</button>
+      </form>
+    </section>
+    <section id="training" hidden>
+      <form id="training-form">
+        <label>Pesan contoh<textarea id="question" maxlength="240" required></textarea></label>
+        <button type="button" id="try-answer" class="primary secondary">Uji sebagai kontak</button>
+        <p id="draft" class="bubble" aria-live="polite"></p>
+        <label>Balasan versimu<textarea id="correction" maxlength="240" required></textarea></label>
+        <p class="hint">Tidak dikirim. Contoh yang mirip menjadi acuan AI untuk profil ini. Tersimpan terpisah dari riwayat sampai dihapus. Jangan masukkan rahasia.</p>
+        <button class="primary">Simpan koreksi</button>
+      </form>
+      <h3 id="training-count"></h3>
+      <div id="training-list"></div>
+    </section>
     <section id="history" hidden>
       <h3>Riwayat tersimpan</h3>
       <p class="hint">Saat memori aktif, pesan baru dan riwayat yang tersedia dari WhatsApp disimpan sesuai masa simpan. Isi percakapan tetap di perangkat ini.</p>
