@@ -275,6 +275,9 @@ whatsappForm.addEventListener('submit', event => {
   event.preventDefault()
   if (!configuring) syncWhatsapp('whatsapp_start', { number: allowedNumber.value })
 })
+pairingButton.addEventListener('click', () => {
+  if (!configuring) syncWhatsapp('whatsapp_pair', { number: allowedNumber.value, account: pairingNumber.value })
+})
 stopButton.addEventListener('click', () => syncWhatsapp('whatsapp_stop'))
 allowedNumber.addEventListener('input', () => {
   feedback.textContent = ''
@@ -284,7 +287,7 @@ allowedNumber.addEventListener('input', () => {
 busy.addEventListener('change', () => changeMode(busy.checked ? 'busy' : 'available'))
 document.querySelector('#takeover').addEventListener('click', async () => {
   try {
-    status.assistant = await api('takeover')
+    status.assistant = await api('takeover', { emergency: status.assistant?.emergency?.id })
     await syncWhatsapp()
     showOutput('Balasan otomatis dijeda. Kamu memegang kendali.')
     refresh()
@@ -292,8 +295,7 @@ document.querySelector('#takeover').addEventListener('click', async () => {
 })
 document.querySelector('#reply-mode').addEventListener('click', () => {
   if (status.selfContact) {
-    settings.showModal()
-    allowedNumber.select()
+    openPage('whatsapp')
   } else openPage('modes')
 })
 byId('raw-button').addEventListener('click', async () => {
