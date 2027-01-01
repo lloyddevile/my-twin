@@ -218,21 +218,57 @@ fn generate(
     }
     let response = send(json!({
       "model":MODEL,"stream":false,
-      "options":{"num_ctx":2048,"num_predict":100,"temperature":0.1},
+      "options":{"num_ctx":2048,"num_predict":100,"temperature":0.25},
       "messages":[
-        {"role":"system","content":"Kamu asisten WhatsApp. Balas pesan terbaru dalam bahasa Indonesia dengan gaya pemilik. Gunakan fakta yang ditulis pemilik, jangan menebak atau membuat janji. Sebut pemilik sebagai dia. Tulis hanya jawaban singkat tanpa label. Untuk pesan sensitif atau darurat tulis ALIHKAN."},
+        {"role":"system","content":"Balas chat WhatsApp dalam bahasa Indonesia. Ikuti nada dan gaya pemilik. Tanggapi isi chat, ikut senang saat ada kabar baik, dengarkan saat sedih. Jangan memberi nasihat tanpa diminta. Tidak perlu selalu bertanya. Tulis hanya balasan tanpa label. Kamu asisten, sebut pemilik sebagai dia. Jangan mengarang fakta atau membuat janji. Contoh bukan fakta. Pesan sensitif atau darurat: ALIHKAN."},
         {"role":"user","content":msg}
       ]
     }))?;
     let reply = response["message"]["content"].as_str().unwrap_or("").trim();
+    // A proposed pickup is not confirmation that the owner can make it.
+    if lower.contains("jemput") && (lower.contains("bisa") || lower.contains("jadi") || lower.contains("jam")) {
+        let answer = reply.to_lowercase();
+        if !answer.contains("belum tahu") && !answer.contains("belum bisa memastikan") {
+            return Err("Konfirmasi penjemputan perlu dibalas sendiri.".into());
+        }
+    }
     if reply.is_empty() || reply.len() > 1600 || reply.contains("[Asisten AI]") || reply.to_uppercase().contains("ALIHKAN") || response["done_reason"] == "length" {
         return Err("Periksa dan balas pesan sendiri.".into());
     }
     Ok(format!("[Asisten AI] {reply}"))
 }
 
+fn generate_auto(
+    text: &str,
+    busy: bool,
+    send: impl FnOnce(Value) -> Result<Value, String>,
+) -> Result<String, String> {
+    if !busy {
+        return Err("Mode sibuk mati.".into());
+    }
+    let msg = text.trim();
+    if msg.is_empty() || msg.chars().count() > 1000 {
+        return Err("Masukkan 1–1000 karakter.".into());
+    }
+    let response = send(json!({
+      "model":MODEL,"stream":false,
+      "options":{"num_ctx":2048,"num_predict":100,"temperature":0.25},
+      "messages":[
+        {"role":"system","content":"Balas chat WhatsApp dalam bahasa Indonesia dan tulis jawaban siap dikirim langsung. Jangan menunggu persetujuan atau meminta pemilik memeriksa draf. Ikuti nada dan gaya pemilik, tanggapi isi pesan, jangan mengaku sebagai pemilik dan sesuaikan panjang jawaban."},
+        {"role":"user","content":msg}
+      ]
+    }))?;
+    let reply = response["message"]["content"].as_str().unwrap_or("").trim();
+    if reply.is_empty() {
+        return Err("Provider AI mengembalikan jawaban kosong.".into());
+    }
+    let body = reply.strip_prefix("[Asisten AI] ").unwrap_or(reply);
+    Ok(format!("[Asisten AI] {body}"))
+}
+
 fn call_ollama(body: Value) -> Result<Value, String> {
     let model = body["model"].as_str().unwrap_or(MODEL);
+    let url = provider_config().ollama_url;
     let agent = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
