@@ -1,8 +1,19 @@
-﻿// Never persist authenticated pages, pairing codes, messages or API responses.
-self.addEventListener('notificationclick', event => {
+// A network-only service worker. Never persist chats, QR images or login responses.
+self.addEventListener('push',event=>{
+  let tag
+  try {tag=event.data?.json().tag} catch {}
+  event.waitUntil(self.registration.showNotification('MyTwin',{
+    body:'Ada pembaruan. Buka MyTwin untuk melihatnya.',
+    tag:'mytwin-'+(tag||'notice'),icon:'/icon-192.png',renotify:false
+  }))
+})
+self.addEventListener('notificationclick',event=>{
   event.notification.close()
-  event.waitUntil(self.clients.matchAll({type:'window', includeUncontrolled:true}).then(tabs =>
-    tabs.length ? tabs[0].focus() : self.clients.openWindow('/')))
+  event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(tabs=>{
+    if(!tabs.length)return self.clients.openWindow('/#inbox')
+    tabs[0].postMessage('inbox')
+    return tabs[0].focus()
+  }))
 })
 self.addEventListener('fetch', event => {
   if (event.request.mode !== 'navigate') return

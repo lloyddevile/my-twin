@@ -7,31 +7,27 @@ pub fn simulate(text: &str, busy: bool) -> Result<String, String> {
     personalized(text, busy, &json!({"preview":true}))
 }
 
-fn owner_context(owner: &Value, text: &str, preview: bool) -> String {
-    let lower = text.to_lowercase();
-    let mentions = |words: &[&str]| words.iter().any(|word| lower.contains(word));
-    let mut facts = Vec::new();
-    if let Some(identity) = owner["identity"].as_str() {
-        facts.push(identity);
-    }
-    for (key, relevant) in [
-        ("study", mentions(&["kuliah", "kampus", "semester", "jurusan", "prodi", "sekolah", "pendidikan", "mahasiswa"])),
-        ("roles", mentions(&["kerja", "jabatan", "organisasi", "komisariat", "ketua", "himpunan", "sekretaris", "hmpsi", "kesibukan"])),
-        ("classes", mentions(&["jadwal", "kuliah", "libur", "kelas", "nataru", "keseharian", "rutinitas"])),
-        ("evening", mentions(&["malam", "ngoding", "nongkrong", "diskusi", "hobi", "keseharian", "rutinitas"])),
-    ] {
-        if relevant {
-            if let Some(fact) = owner[key].as_str() {
-                facts.push(fact);
-            }
-        }
-    }
-    if preview {
-        if let Some(private) = owner["private"].as_object() {
-            facts.extend(private.values().filter_map(Value::as_str));
-        }
-    }
-    facts.join("\n")
+// The Node boundary has already selected the facts the current contact may see.
+// Never reopen owner.local.json here, even for previews.
+fn system_prompt() -> &'static str {
+    include_str!("../docs/master-prompt-mytwin.md")
+        .split_once("## B ·").unwrap().1.split_once('\n').unwrap().1
+        .split_once("## C ·").unwrap().0.trim()
+}
+
+thread_local! {
+    static ATTEMPTS: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+pub fn worker_reply(input: &Value) -> Value {
+    ATTEMPTS.with(|v| v.borrow_mut().clear());
+    let text = input["text"].as_str().unwrap_or("");
+    let result = personalized_with_policy(text, true, input, true);
+    let mut response = match result {
+        Ok(reply) => json!({"reply": reply}),
+        Err(error) => json!({"error": error}),
+    };
+    response["attempts"] = ATTEMPTS.with(|v| json!(v.take()));
+    response
 }
 
 pub fn personalized(text: &str, busy: bool, profile: &Value) -> Result<String, String> {
@@ -45,6 +41,7 @@ pub fn personalized_auto(text: &str, busy: bool, profile: &Value) -> Result<Stri
 fn personalized_with_policy(text: &str, busy: bool, profile: &Value, auto_send: bool) -> Result<String, String> {
     let send = |mut body: Value| {
         let config = &profile["config"];
+        body["messages"][0]["content"] = json!(system_prompt());
         if let Some(model) = config["model"].as_str() {
             body["model"] = json!(model);
             body["options"]["num_ctx"] = json!(4096);
@@ -54,7 +51,7 @@ fn personalized_with_policy(text: &str, busy: bool, profile: &Value, auto_send: 
                 _ => 80,
             });
             let mut rules = body["messages"][0]["content"].as_str().unwrap_or("").to_owned();
-            for (field, label) in [("tone", "Nada"), ("nickname", "Sapaan"), ("emoji", "Emoji"),
+            for (field, label) in [("language","Bahasa (Sasak hanya sesuai contoh yang tersedia)"), ("tone", "Nada"), ("nickname", "Sapaan"), ("emoji", "Emoji"),
                 ("length", "Panjang"), ("preferences", "Preferensi"), ("facts", "Fakta pemilik")] {
                 if let Some(value) = config[field].as_str().filter(|s| !s.is_empty()) {
                     rules.push_str(&format!("\n{label}: {value}"));
@@ -67,23 +64,14 @@ fn personalized_with_policy(text: &str, busy: bool, profile: &Value, auto_send: 
                 ));
             }
         }
-        let path = std::env::var_os("MYTWIN_OWNER_FILE")
-            .unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/owner.local.json").into());
-        if let Ok(data) = std::fs::read(path) {
-            let owner: Value = serde_json::from_slice(&data)
-                .map_err(|_| "Format profil pemilik tidak valid.".to_owned())?;
-            let facts = owner_context(&owner, text, profile["preview"] == true);
-            let rules = body["messages"][0]["content"].as_str().unwrap_or_default();
-            body["messages"][0]["content"] = json!(format!(
-                "{rules}\nKamu bantu membalas chat, bukan orang yang punya akun. Jawab hanya yang ditanya. Kebiasaan bukan kepastian aktivitas, lokasi, atau ketersediaan saat ini.\nProfil pemilik:\n{facts}"
-            ));
-        }
+        let rules = body["messages"][0]["content"].as_str().unwrap_or_default();
+        body["messages"][0]["content"] = json!(format!("{rules}\nMode: {}. Waktu lokal: {}.",profile["mode"],profile["localTime"]));
         let rules = body["messages"][0]["content"].as_str().unwrap_or_default();
         let mut instructions = format!("{rules}\n{}", conversation_cue(text));
         instructions.push_str("\n");
         instructions.push_str(relationship_style(config));
         instructions.push_str("\nGaya WhatsApp, bukan surat atau layanan pelanggan. Langsung nyambung ke pesan terakhir. Jangan buka dengan perkenalan atau tutup dengan tawaran bantuan. Untuk pemilik akun, jangan gunakan 'beliau', 'pemilik', atau 'yang bersangkutan'. Pakai panggilan yang dipakai kontak untuknya, 'dia', atau hilangkan subjek kalau sudah jelas. Jangan mengarang kegiatan, perasaan, janji, atau mengklaim sudah meneruskan pesan.");
-        if config["relationship"] == "dosen" || config["tone"] == "formal" {
+        if matches!(config["relationship"].as_str(), Some("dosen" | "rekan kerja")) || config["tone"] == "formal" {
             instructions.push_str("\nSopan tapi ringkas. Jangan menawarkan untuk mengecek atau menyampaikan pesan. Contoh: 'Farhan bisa hadir besok?' → 'Untuk besok, saya belum bisa memastikan.' Jangan menebak sapaan Pak/Bu.");
         } else {
             instructions.push_str("\nIkuti ritme chatnya. Pesan pendek biasanya cukup dibalas satu kalimat. Pakai aku/kamu, nggak, udah, lagi, atau nih sewajarnya. Jangan memaksakan slang, emoji, atau pertanyaan balik. Contoh gaya, bukan fakta: 'Jes udah pulang?' → 'Aku belum tahu nih.'; 'kom, jadi rapat jam 8?' → 'Jam 8 belum pasti ya.'");
@@ -96,10 +84,10 @@ fn personalized_with_policy(text: &str, busy: bool, profile: &Value, auto_send: 
             let messages = body["messages"].as_array_mut().unwrap();
             messages.insert(1, json!({"role":"user","content":pair["prompt"]}));
             messages.insert(2, json!({"role":"assistant","content":pair["answer"]}));
-        } else if config["relationship"] != "dosen" {
+        } else if !matches!(config["relationship"].as_str(), Some("dosen" | "rekan kerja")) {
             add_examples(&mut body, config, text);
         }
-        call_with_fallback(body)
+        call_with_fallback(body, profile)
     };
     if auto_send {
         generate_auto(text, busy, send)
@@ -110,6 +98,7 @@ fn personalized_with_policy(text: &str, busy: bool, profile: &Value, auto_send: 
 
 fn relationship_style(config: &Value) -> &'static str {
     match config["relationship"].as_str() {
+        Some("rekan kerja") => "Gunakan bahasa sopan, profesional dan ringkas.",
         Some("dosen") => "Kontak adalah dosen. Utamakan bahasa formal, sopan, tanpa slang.",
         Some("keluarga") => "Kontak keluarga. Gunakan bahasa hangat dan hormat, jangan menebak hubungan spesifik.",
         Some("pacar") => "Kontak pasangan pemilik. Akrab, lembut, tanggapi detail kecil. Jangan berpura-pura jadi pasangannya. Contoh: 'aku kangen dia' → 'Lagi kangen banget ya 🥺'. Ikuti pengaturan emoji.",
@@ -136,11 +125,15 @@ fn closest_correction<'a>(config: &'a Value, text: &str) -> Option<&'a Value> {
 fn conversation_cue(text: &str) -> &'static str {
     let lower = text.to_lowercase();
     let msg = lower.trim_matches(|c: char| !c.is_alphanumeric());
-    if matches!(msg, "oke" | "ok" | "sip" | "makasih" | "makasih ya" | "sip makasih ya" | "terima kasih" | "oke makasih") {
+    if ["darurat","mendesak","urgent","bahaya","kecelakaan"].iter().any(|s| msg.contains(s)) {
+        "Prioritaskan keselamatan dan bantuan langsung. Jangan mengklaim sudah menghubungi siapa pun."
+    } else if ["kesal","marah","sebel","kesel"].iter().any(|s|msg.contains(s)) {
+        "Mungkin sedang kesal. Tanggapi tanpa defensif atau mendiagnosis."
+    } else if matches!(msg, "oke" | "ok" | "sip" | "makasih" | "makasih ya" | "sip makasih ya" | "terima kasih" | "oke makasih") {
         "Tutup obrolan dengan 1–4 kata. Jangan bertanya atau menawarkan layanan."
     } else if ["lagi apa", "lagi ngapain", "lg ngapain", "lg apa", "di mana", "dimana", "udah pulang"].iter().any(|s| msg.contains(s)) {
         "Yang ditanya adalah aktivitas atau lokasi orang yang kamu bantu, bukan aktivitasmu. Tanpa kabar terkini, cukup bilang belum tahu dalam satu kalimat pendek. Jangan menebak dari rutinitas."
-    } else if ["sedih", "curhat", "capek", "dengerin", "didengerin", "kecewa"].iter().any(|s| msg.contains(s)) {
+    } else if ["sedih", "lelah", "curhat", "capek", "dengerin", "didengerin", "kecewa"].iter().any(|s| msg.contains(s)) {
         "Validasi perasaannya dengan menanggapi penyebabnya secara spesifik dalam satu kalimat pendek. Hindari gaya konselor, klise seperti 'aku di sini', nasihat atau desakan."
     } else if ["rapat", "ketemu", "jemput", "janjian", "bisa ikut", "jadi ikut"].iter().any(|s| msg.contains(s)) {
         "Jangan menyetujui ajakan. Kalau belum pasti cukup jawab singkat dalam satu kalimat tanpa mengulang pertanyaan atau meminta detail."
@@ -196,8 +189,8 @@ fn generate(
         return Err("Mode sibuk mati.".into());
     }
     let msg = text.trim();
-    if msg.is_empty() || msg.chars().count() > 1000 {
-        return Err("Masukkan 1–1000 karakter.".into());
+    if msg.is_empty() || msg.chars().count() > 4096 {
+        return Err("Masukkan 1–4096 karakter.".into());
     }
     let lower = msg.to_lowercase();
     if [
@@ -247,8 +240,8 @@ fn generate_auto(
         return Err("Mode sibuk mati.".into());
     }
     let msg = text.trim();
-    if msg.is_empty() || msg.chars().count() > 1000 {
-        return Err("Masukkan 1–1000 karakter.".into());
+    if msg.is_empty() || msg.chars().count() > 4096 {
+        return Err("Masukkan 1–4096 karakter.".into());
     }
     let response = send(json!({
       "model":MODEL,"stream":false,
@@ -269,6 +262,10 @@ fn generate_auto(
 fn call_ollama(body: Value) -> Result<Value, String> {
     let model = body["model"].as_str().unwrap_or(MODEL);
     let url = provider_config().ollama_url;
+    let uri: ureq::http::Uri = url.parse().map_err(|_| "Alamat Ollama tidak valid.")?;
+    if !matches!(uri.host(), Some("127.0.0.1" | "localhost" | "[::1]")) {
+        return Err("Ollama harus di loopback.".into());
+    }
     let agent = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
@@ -287,16 +284,16 @@ fn call_ollama(body: Value) -> Result<Value, String> {
 struct ProviderConfig {
     gemini_key: Option<String>,
     gemini_url: String,
-    grok_key: Option<String>,
-    grok_model: String,
-    grok_url: String,
+    groq_key: Option<String>,
+    groq_model: String,
+    groq_url: String,
     ollama_url: String,
 }
 
 fn provider_file_candidates() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(path) = std::env::var_os("MYTWIN_PROVIDER_FILE") {
-        paths.push(PathBuf::from(path));
+        return vec![PathBuf::from(path)];
     }
     if let Some(data) = std::env::var_os("MYTWIN_DATA") {
         paths.push(PathBuf::from(data).join("providers.env"));
@@ -334,8 +331,7 @@ fn provider_values() -> HashMap<String, String> {
         break;
     }
     for key in [
-        "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_BASE_URL", "GROK_API_KEY",
-        "XAI_API_KEY", "GROK_MODEL", "XAI_MODEL", "GROK_BASE_URL", "XAI_BASE_URL",
+        "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_BASE_URL",
         "GROQ_API_KEY", "GROQ_MODEL", "GROQ_BASE_URL", "OLLAMA_BASE_URL",
     ] {
         if let Ok(value) = std::env::var(key) {
@@ -354,35 +350,15 @@ fn provider_config() -> ProviderConfig {
     let gemini_model = first_value(&values, &["GEMINI_MODEL"]).unwrap_or_else(|| "gemini-3.5-flash-lite".into());
     let gemini_url = first_value(&values, &["GEMINI_BASE_URL"])
         .unwrap_or_else(|| format!("https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent"));
-    let configured_grok_key = first_value(&values, &["GROK_API_KEY", "XAI_API_KEY"]);
-    // Groq keys use the `gsk_` prefix. Accepting one under GROK_API_KEY keeps
-    // setup forgiving, but routes it to Groq rather than xAI.
-    let (xai_key, groq_key) = match configured_grok_key {
-        Some(key) if key.starts_with("gsk_") => (None, Some(key)),
-        Some(key) => (Some(key), first_value(&values, &["GROQ_API_KEY"])),
-        None => (None, first_value(&values, &["GROQ_API_KEY"])),
-    };
-    let grok_key = xai_key.clone().or(groq_key.clone());
-    let grok_model = if xai_key.is_some() {
-        first_value(&values, &["GROK_MODEL", "XAI_MODEL"])
-            .unwrap_or_else(|| "grok-4.6".into())
-    } else {
-        first_value(&values, &["GROQ_MODEL"])
-            .unwrap_or_else(|| "qwen/qwen3.8-27b".into())
-    };
-    let grok_url = first_value(&values, &["GROK_BASE_URL", "XAI_BASE_URL"])
-        .or_else(|| first_value(&values, &["GROQ_BASE_URL"]))
-        .unwrap_or_else(|| if xai_key.is_some() {
-            "https://api.x.ai/v1/responses".into()
-        } else {
-            "https://api.groq.com/openai/v1/chat/completions".into()
-        });
+    let groq_key = first_value(&values, &["GROQ_API_KEY"]);
+    let groq_model = first_value(&values, &["GROQ_MODEL"]).unwrap_or_else(|| "llama-3.3-70b-versatile".into());
+    let groq_url = first_value(&values, &["GROQ_BASE_URL"]).unwrap_or_else(|| "https://api.groq.com/openai/v1/chat/completions".into());
     ProviderConfig {
         gemini_key: first_value(&values, &["GEMINI_API_KEY"]),
         gemini_url,
-        grok_key,
-        grok_model,
-        grok_url,
+        groq_key,
+        groq_model,
+        groq_url,
         ollama_url: first_value(&values, &["OLLAMA_BASE_URL"])
             .unwrap_or_else(|| "http://127.0.0.1:11434/api/chat".into()),
     }
@@ -395,8 +371,8 @@ fn http_agent() -> ureq::Agent {
         // address before trying the reachable IPv4 endpoint.
         .ip_family(ureq::config::IpFamily::Ipv4Only)
         .max_redirects(0)
-        .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_connect(Some(Duration::from_secs(8)))
+        .timeout_global(Some(Duration::from_secs(22)))
         .build()
         .new_agent()
 }
@@ -449,69 +425,58 @@ fn call_gemini(body: &Value, config: &ProviderConfig, key: &str) -> Result<Value
     )?;
     let text = response["candidates"][0]["content"]["parts"]
         .as_array()
-        .map(|parts| parts.iter().filter_map(|part| part["text"].as_str()).collect::<String>())
+        .map(|parts| parts.iter().filter(|part|part["thought"]!=true).filter_map(|part| part["text"].as_str()).collect::<String>())
         .unwrap_or_default();
+    if response["candidates"][0]["finishReason"] == "MAX_TOKENS" {return Err("Jawaban Gemini terpotong.".into())}
     if text.trim().is_empty() { return Err("Gemini mengembalikan jawaban kosong.".into()) }
     Ok(json!({"message":{"content":text},"done_reason":"stop"}))
 }
 
-fn call_grok(body: &Value, config: &ProviderConfig, key: &str) -> Result<Value, String> {
-    let responses_api = config.grok_url.trim_end_matches('/').ends_with("/responses");
-    let request = if responses_api {
-        json!({
-            "model": config.grok_model,
-            "input": body["messages"].clone(),
-            "max_output_tokens": body["options"]["num_predict"].as_u64().unwrap_or(100),
-            "store": false
-        })
-    } else {
-        json!({
-            "model": config.grok_model,
-            "messages": body["messages"].clone(),
-            "temperature": body["options"]["temperature"].as_f64().unwrap_or(0.25),
-            "max_tokens": body["options"]["num_predict"].as_u64().unwrap_or(100),
-            "stream": false
-        })
-    };
+fn call_groq(body: &Value, config: &ProviderConfig, key: &str) -> Result<Value, String> {
+    let request = json!({
+        "model": config.groq_model, "messages": body["messages"],
+        "temperature": body["options"]["temperature"].as_f64().unwrap_or(0.25),
+        "max_tokens": body["options"]["num_predict"].as_u64().unwrap_or(100),
+        "stream": false
+    });
     let response = request_json(
-        http_agent().post(&config.grok_url).header("Authorization", &format!("Bearer {key}")),
+        http_agent().post(&config.groq_url).header("Authorization", &format!("Bearer {key}")),
         &request,
-        "Respons Grok tidak valid.",
+        "Respons Groq tidak valid.",
     )?;
-    let text = if responses_api {
-        response["output"].as_array().into_iter().flatten()
-            .filter(|item| item["type"] == "message")
-            .flat_map(|item| item["content"].as_array().into_iter().flatten())
-            .filter(|part| part["type"] == "output_text")
-            .filter_map(|part| part["text"].as_str())
-            .collect::<String>()
-    } else {
-        response["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_owned()
-    };
-    if text.trim().is_empty() { return Err("Grok mengembalikan jawaban kosong.".into()) }
+    let text = response["choices"][0]["message"]["content"].as_str().unwrap_or_default();
+    if response["choices"][0]["finish_reason"] == "length" {return Err("Jawaban Groq terpotong.".into())}
+    if text.trim().is_empty() { return Err("Groq mengembalikan jawaban kosong.".into()) }
     Ok(json!({"message":{"content":text},"done_reason":"stop"}))
 }
 
-fn call_with_fallback(body: Value) -> Result<Value, String> {
+fn call_with_fallback(body: Value, profile: &Value) -> Result<Value, String> {
     let config = provider_config();
     let mut failures = Vec::new();
-    if let Some(key) = config.gemini_key.as_deref() {
-        match call_gemini(&body, &config, key) {
+    for name in ["Gemini","Groq","Ollama"] {
+        if name != "Ollama" && (profile["localOnly"] == true || profile["skip"][name] == true) { continue; }
+        let result = match name {
+            "Gemini" => match config.gemini_key.as_deref() {
+                Some(key) => call_gemini(&body,&config,key), None => continue,
+            },
+            "Groq" => match config.groq_key.as_deref() {
+                Some(key) => call_groq(&body,&config,key), None => continue,
+            },
+            _ => call_ollama(body.clone()),
+        }.and_then(|r| {
+            if r["message"]["content"].as_str().unwrap_or("").trim().is_empty() || r["done_reason"] == "length" {
+                Err("Respons kosong atau terpotong.".into())
+            } else { Ok(r) }
+        });
+        ATTEMPTS.with(|a| a.borrow_mut().push(json!({
+            "provider":name, "ok":result.is_ok(), "quota":result.as_ref().err().is_some_and(|s|s=="HTTP 429")
+        })));
+        match result {
             Ok(response) => return Ok(response),
-            Err(error) => failures.push(format!("Gemini: {error}")),
+            Err(error) => failures.push(format!("{name}: {error}")),
         }
     }
-    if let Some(key) = config.grok_key.as_deref() {
-        match call_grok(&body, &config, key) {
-            Ok(response) => return Ok(response),
-            Err(error) => failures.push(format!("Grok: {error}")),
-        }
-    }
-    match call_ollama(body) {
-        Ok(response) => Ok(response),
-        Err(error) if failures.is_empty() => Err(error),
-        Err(error) => Err(format!("{}; Ollama: {error}", failures.join("; "))),
-    }
+    Err(failures.join("; "))
 }
 
 #[cfg(test)]
@@ -533,12 +498,11 @@ mod tests {
         assert!(conversation_cue("Besok rapat?").contains("belum pasti"));
     }
     #[test]
-    fn private_owner_data_is_only_for_preview() {
-        let owner = json!({"identity":"Nama", "study":"Kampus", "evening":"Hobi",
-            "private":{"birth":"Rahasia"}});
-        assert_eq!(owner_context(&owner, "Kuliah di mana?", false), "Nama\nKampus");
-        assert_eq!(owner_context(&owner, "Kapan lahir?", false), "Nama");
-        assert!(owner_context(&owner, "Kapan lahir?", true).contains("Rahasia"));
+    fn shared_prompt_is_part_b_only() {
+        assert!(system_prompt().starts_with("Kamu membantu pemilik"));
+        assert!(system_prompt().contains("Kamu bukan pemilik akun"));
+        assert!(!system_prompt().contains("Skenario penerimaan"));
+        assert!(!system_prompt().contains("Roadmap"));
     }
     #[test]
     fn examples_keep_latest_message_and_respect_tone() {

@@ -30,7 +30,7 @@
     steps = scenes[scene.selectedIndex][role.selectedIndex]
     index = 0
     last = null
-    contact = status.allowedNumber
+    contact = selectedNumber()
     turns.textContent = 'Mitra: ' + steps[0][0]
     coach.textContent = '1/2 · ' + steps[0][1]
     input.value = ''

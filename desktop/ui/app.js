@@ -96,7 +96,7 @@ function clearSelection() {
 function showSelection() {
   const item = selected || status.messages[0]
   messageInput.value = item?.text || ''
-  if (item?.reply) showOutput(item.reply)
+  if (item?.reply) showOutput(item.state==='sent'?item.reply:item.reply+'\n'+item.reason,item.state==='unknown')
   else if (item?.reason) showOutput(item.reason, item.state === 'unknown')
   else showOutput()
   refresh()
@@ -121,7 +121,7 @@ function refresh() {
     status.connection === 'open' ? 'Simpan nomor' : 'Mulai WhatsApp'
   byId('raw-button').hidden = !(selected || status.messages[0])?.analyzed
   help.textContent = status.assistant?.armed
-    ? 'Balasan otomatis aktif untuk ' + (status.allowedNumbers?.length || 0) + ' kontak.'
+    ? 'Balasan otomatis aktif untuk ' + contacts().filter(c=>!c.manual).length + ' kontak.'
     : status.selfContact ? 'Keluarkan nomor akun dari daftar kontak yang dibalas AI.'
       : 'Nyalakan Mode sibuk untuk membalas pesan baru secara otomatis.'
   for (const card of whatsappInbox.querySelectorAll('button')) {
@@ -142,7 +142,7 @@ function renderMessages(messages) {
     showSelection()
     return
   }
-  const labels = { sent: 'AI membalas', sending: 'AI sedang membalas…', unknown: 'Gagal dikirim', ready: 'Menunggu' }
+  const delivery = labels
   whatsappInbox.replaceChildren(...messages.map(message => {
     const card = document.createElement('button')
     card.type = 'button'
@@ -152,7 +152,7 @@ function renderMessages(messages) {
     const sender = document.createElement('strong')
     sender.textContent = message.kind && !message.analyzed
       ? 'Analisis ' + ({ audio: 'voice note', image: 'foto', video: 'video' })[message.kind]
-      : '+' + (message.number || status.allowedNumber) + ' · ' + labels[message.state]
+      : '+' + (message.number || status.allowedNumber) + ' · ' + delivery[message.delivery||message.state]
     const text = document.createElement('span')
     text.textContent = message.text
     card.append(sender, text)
@@ -179,6 +179,13 @@ function renderMessages(messages) {
 function applyStatus(next) {
   const previous = status
   status = next
+  if(activeContact && !contacts().some(c=>c.number===activeContact)) {
+    activeContact=''
+    if(byId('simulation-dialog').open)byId('simulation-dialog').close()
+    if(page!=='home')openPage(page)
+  }
+  if(!activeContact)activeContact=status.allowedNumber
+  if(JSON.stringify(previous.allowedNumbers)!==JSON.stringify(next.allowedNumbers))picker('contact-choice')
   if (previous.assistant && next.assistant?.version !== previous.assistant.version) {
     invalidate()
     if (page !== 'home' && profile && profile.version !== next.assistant?.version) openPage(page)
@@ -249,6 +256,7 @@ async function syncWhatsapp(command = 'whatsapp_status', args = {}) {
     if (!allowedNumber.dataset.edited) allowedNumber.value = next.allowedNumber
     if (!changing && !settings.open) feedback.textContent = ''
     applyStatus(next)
+    return next
   } catch (error) {
     if (version !== pollVersion) return
     feedback.textContent = String(error)
@@ -273,7 +281,10 @@ async function syncWhatsapp(command = 'whatsapp_status', args = {}) {
 
 whatsappForm.addEventListener('submit', event => {
   event.preventDefault()
-  if (!configuring) syncWhatsapp('whatsapp_start', { number: allowedNumber.value })
+  if (configuring) return
+  const number=allowedNumber.value
+  if (contacts().length>1 && !confirm('Ganti semua kontak yang diizinkan dengan nomor ini? Gunakan menu WhatsApp untuk menambah tanpa mengganti.')) return
+  syncWhatsapp('whatsapp_start', { number }).catch(toast)
 })
 pairingButton.addEventListener('click', () => {
   if (!configuring) syncWhatsapp('whatsapp_pair', { number: allowedNumber.value, account: pairingNumber.value })
@@ -287,9 +298,10 @@ allowedNumber.addEventListener('input', () => {
 busy.addEventListener('change', () => changeMode(busy.checked ? 'busy' : 'available'))
 document.querySelector('#takeover').addEventListener('click', async () => {
   try {
-    status.assistant = await api('takeover', { emergency: status.assistant?.emergency?.id })
+    const dismiss=byId('takeover').textContent==='Tutup'
+    status.assistant = await api(dismiss?'dismiss':'takeover', { emergency: status.assistant?.emergency?.id })
     await syncWhatsapp()
-    showOutput('Balasan otomatis dijeda. Kamu memegang kendali.')
+    if(!dismiss)showOutput('Balasan otomatis dijeda. Kamu memegang kendali.')
     refresh()
   } catch (error) { toast(error) }
 })
@@ -313,6 +325,9 @@ byId('speak').addEventListener('click', async () => {
 })
 
 simulate.addEventListener('click', () => {
+  picker('simulation-contact')
+  byId('simulation-via').textContent=''
+  byId('fix-sim').hidden=true
   byId('simulation-input').value = ''
   byId('simulation-result').textContent = ''
   byId('simulation-dialog').showModal()
@@ -324,12 +339,20 @@ byId('run-simulation').addEventListener('click', async () => {
   button.disabled = true
   byId('simulation-result').textContent = 'Menjalankan alur AI…'
   try {
+    const number=selectedNumber()
     const result = await runJob('simulate', {
-      number: status.allowedNumber, version: status.assistant.version, text
+      number, asContact:true, version: status.assistant.version, text
     })
+    if(number!==selectedNumber()||text!==byId('simulation-input').value.trim())return
     byId('simulation-result').textContent = result.result
+    byId('simulation-via').textContent = result.via||''
+    byId('fix-sim').hidden=false
   } catch (error) {
     byId('simulation-result').textContent = String(error)
   } finally { button.disabled = false }
 })
 
+byId('simulation-input').oninput=()=>{
+  byId('fix-sim').hidden=true
+  byId('simulation-via').textContent=byId('simulation-result').textContent=''
+}

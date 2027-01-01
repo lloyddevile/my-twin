@@ -1,0 +1,401 @@
+html {
+  scroll-padding-top: 90px;
+}
+.shortcuts {
+  display: flex;
+  gap: 5px;
+  margin-left: 20px;
+}
+nav .shortcuts button {
+  width: auto;
+  font-size: 13px;
+  padding: 0 16px;
+}
+#contact-tools {
+  margin-bottom: 24px;
+  padding: 0 0 18px;
+  border-bottom: 1px solid #8883;
+}
+#contact-tools label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+.inline-links {
+  display: flex;
+  flex-wrap: wrap;
+}
+.inline-action {
+  font-size: 14px;
+}
+#contact-list .bubble button:first-child {
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.sheet form,
+.sheet section,
+.sheet-title,
+.sheet,
+.pair > *,
+.sheet label,
+.sheet fieldset,
+.sheet details,
+.sheet article,
+.sheet header,
+.sheet button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sheet section,
+.sheet form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sheet fieldset {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #918a9c55;
+  border-radius: 16px;
+}
+.sheet legend {
+  font-weight: 800;
+  padding: 0 5px;
+}
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+}
+#simulation-contact {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-weight: 500;
+  padding: 10px;
+  border: 1px solid #aaa;
+  border-radius: 12px;
+  margin: 8px 0 20px;
+}
+#simulation-dialog .primary,
+#providers input {
+  margin-top: 10px;
+}
+#simulation-via {
+  font-weight: bold;
+  margin: 16px 0 4px;
+}
+#simulation-result:empty {
+  display: none;
+}
+#threads {
+  display: grid;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+.thread {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+  padding: 12px;
+  border-radius: 16px;
+  background: #f4f3f7;
+}
+.thread[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px #9650d7;
+  background: #f4ebff;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  background: #d7ff4c;
+  color: #1b1a1f;
+  font-weight: 900;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.thread:nth-child(even) .avatar {
+  background: #dcb6ff;
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+}
+.snippet {
+  min-width: 0;
+  flex: 1;
+}
+.snippet strong,
+.snippet small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.at {
+  text-align: right;
+  max-width: 36%;
+}
+.at small {
+  font-weight: bold;
+}
+.sheet summary {
+  font-weight: 800;
+  padding: 16px 2px;
+  cursor: pointer;
+}
+.sheet details {
+  border-top: 1px solid #8884;
+}
+#thread-detail {
+  border-top: 1px solid #8884;
+  padding-top: 12px;
+}
+#thread-detail #thread-name {
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+#thread-detail .hint {
+  margin: 4px 0 18px;
+}
+#pause-chat {
+  margin-right: 0;
+  flex: none;
+}
+#facts-list .hint,
+#events-list .hint {
+  margin-top: 6px;
+}
+#live-list article,
+.sheet article {
+  margin-bottom: 10px;
+}
+#style .primary,
+#personal-settings .primary {
+  margin-top: 6px;
+}
+.sheet input[type='datetime-local'] {
+  max-width: 100%;
+  min-height: 48px;
+}
+.sheet .secondary {
+  min-height: 44px;
+  font-weight: bold;
+  border-radius: 15px;
+}
+#report-list button {
+  max-width: 100%;
+  text-align: left;
+}
+#source-dialog {
+  overflow-wrap: anywhere;
+}
+#alerts {
+  max-width: 100%;
+}
+#toast {
+  z-index: 30;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+@media (max-width: 850px) {
+  .shortcuts {
+    display: none;
+  }
+}
+@media (max-width: 660px) {
+  #contact-tools label {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .inline-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .inline-links button {
+    padding: 6px;
+    margin: 0;
+  }
+  .thread {
+    gap: 7px;
+    padding: 10px 7px;
+  }
+  .thread small {
+    font-size: 11px;
+  }
+  .avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+  }
+  #thread-detail header {
+    flex-wrap: wrap;
+  }
+  .sheet-title,
+  .sheet,
+  .panel,
+  .sheet section,
+  dialog,
+  main,
+  #workspace {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .sheet .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sheet input[type='datetime-local'] {
+    appearance: none;
+  }
+  #page-menu {
+    max-height: 100dvh;
+    padding-bottom: 48px;
+  }
+  #toast {
+    right: 12px;
+    left: 12px;
+    max-width: calc(100% - 24px);
+    overflow-wrap: anywhere;
+  }
+  #alerts {
+    flex-wrap: wrap;
+  }
+  .sheet header {
+    flex-wrap: wrap;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+[data-theme='dark'] body:not(.login) {
+  background: #111014;
+}
+[data-theme='dark'] .sheet,
+[data-theme='dark'] dialog,
+[data-theme='dark'] #page-menu header,
+[data-theme='dark'] .studio {
+  background: #252429;
+  color: #f6f5fc;
+}
+[data-theme='dark']
+  :is(.sheet, dialog)
+  :is(
+    .bubble,
+    input:not([type='checkbox']),
+    textarea,
+    select,
+    .thread,
+    .metrics div,
+    .menu-grid button,
+    #mode-options button
+  ),
+[data-theme='dark'] #simulation-contact,
+[data-theme='dark'] .studio .result {
+  background: #35333d;
+  color: #f6f5fc;
+  border-color: #5e5a68;
+}
+[data-theme='dark'] .thread[aria-pressed='true'],
+[data-theme='dark'] .ai-reply {
+  background: #533276;
+}
+[data-theme='dark'] .sheet .hint,
+[data-theme='dark'] #live-list small,
+[data-theme='dark'] #page-menu h3,
+[data-theme='dark'] #reply-output,
+[data-theme='dark'] #message-help {
+  color: #dedce5;
+}
+[data-theme='dark'] .sheet .inline-action,
+[data-theme='dark'] .inline-action,
+[data-theme='dark'] #wa-page-status,
+[data-theme='dark'] .note {
+  color: #18161b;
+}
+[data-theme='dark'] .sheet .metrics div:nth-child(odd),
+[data-theme='dark'] #mode-options button[aria-pressed='true'],
+[data-theme='dark'] #page-menu button[aria-current] {
+  background: var(--lime);
+  color: #151417;
+}
+[data-theme='dark'] .sheet .primary:not(.secondary),
+[data-theme='dark'] dialog .primary:not(.secondary) {
+  background: var(--lime);
+  color: #18161c;
+}
+[data-theme='dark'] #contact-list .bubble button {
+  color: #fcf9ff;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+#toast {
+  pointer-events: none;
+}
+:focus-visible {
+  scroll-margin-block: 88px;
+}
+[role='switch'] {
+  flex-shrink: 0;
+}
+#simulation-input {
+  margin: 10px 0;
+  border: 1px solid #9e97a6;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 16px;
+}
+#simulation-input::placeholder {
+  color: inherit;
+  opacity: 0.65;
+}
+#live-list,
+#threads,
+.snippet {
+  min-width: 0;
+}
+#threads {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-theme='dark'] .note #message-help {
+  color: #19181b;
+}
+[data-theme='dark'] .note #msg {
+  color: #19181b;
+}
+[data-theme='dark'] .sheet textarea::placeholder {
+  color: #c5bed0;
+}
+[data-theme='dark'] .sheet .danger {
+  color: #9d1139;
+}
+[data-theme='dark'] .sheet .thread[aria-pressed='true'] {
+  background: #533276;
+}
+[data-theme='dark'] .sheet #mode-options button[aria-pressed='true'] {
+  background: var(--lime);
+  color: var(--ink);
+}
+@media (min-width: 661px) and (max-width: 900px) {
+  .panel.control,
+  .panel.studio {
+    height: auto;
+    min-height: 570px;
+  }
+}

@@ -18,9 +18,9 @@ async function sendText(socket, jid, text, messageId) {
   socket.ws.on(event, onAck)
   socket.ws.on('close', onClose)
   try {
-    await socket.sendMessage(jid, { text }, { messageId })
+    const write = socket.sendMessage(jid, { text }, { messageId })
     timer = setTimeout(() => finish('timeout'), 20000)
-    const result = await ack
+    const result = await Promise.race([ack, Promise.resolve(write).then(() => ack)])
     if (result === 'closed' || result === 'timeout') throw new Error('Belum ada tanda terima server WhatsApp')
     if (result !== 'ok') {
       const error = new Error('WhatsApp menolak pesan')
@@ -56,7 +56,7 @@ class Inbox {
 
   setNumbers(numbers) {
     this.numbers = normalizeNumbers(numbers)
-    this.number = this.numbers[0] || ''
+    if (!this.numbers.includes(this.number)) this.number = this.numbers[0] || ''
   }
 
   addNumber(number) {
@@ -68,7 +68,7 @@ class Inbox {
 
   removeNumber(number) {
     this.numbers = this.numbers.filter(value => value !== number)
-    this.number = this.numbers[0] || ''
+    if (!this.numbers.includes(this.number)) this.number = this.numbers[0] || ''
     this.messages = this.messages.filter(item => item.number !== number)
     return this.numbers
   }
@@ -95,14 +95,14 @@ class Inbox {
       const item = { id: randomUUID(), number, key, text, state: 'ready', kind, caption,
         timestamp: Number(messageTimestamp) * 1000, message: kind ? message : undefined }
       this.messages.unshift(item)
-      onReceive(item)
+      if (onReceive(item) === false) this.messages.shift()
       if (this.messages.length > 50) this.messages.pop()
     }
   }
 
   list() {
-    return this.messages.map(({ id, number, text, state, kind, analysis, reply, reason, timestamp, important }) =>
-      ({ id, number, text, state, kind, reply, reason, timestamp, important, analyzed: !!analysis }))
+    return this.messages.map(({ id, number, text, state, kind, analysis, reply, reason, timestamp, important, delivery, parent }) =>
+      ({ id, number, text, state, kind, reply, reason, timestamp, important, delivery, parent, analyzed: !!analysis }))
   }
 
   source(id) {
@@ -117,33 +117,25 @@ class Inbox {
     if (this.source(item.id) !== item || !/\S ✦$/.test(text)) {
       throw new Error('Jawaban tidak valid.')
     }
+    item.reply = text
+    this.onDelivery?.(item.sendMessageId,'sending')
     item.state = 'sending'
     item.reason = 'Mengirim ke WhatsApp…'
     try {
       await sendText(socket, item.key.remoteJid, text, item.sendMessageId)
       item.state = 'sent'
       item.reply = text
-      item.reason = 'Balasan AI terkirim'
+      this.onDelivery?.(item.sendMessageId,'sent')
+      if (!item.delivery) item.reason = 'Diterima server'
     } catch (error) {
+      if (item.state === 'sent') return
+      const rejected = error?.data?.node === 'ack'
+      this.onDelivery?.(item.sendMessageId,rejected?'rejected':'unknown')
       item.state = 'unknown'
-      const status = error?.output?.statusCode ?? error?.statusCode
-      const code = typeof error?.code === 'string' ? error.code :
-        status != null ? 'HTTP ' + status :
-          typeof error?.name === 'string' && error.name !== 'Error' ? error.name : ''
-      const serverCode = Number.isFinite(error?.data) ? error.data : error?.data?.serverCode
-      const stanza = error?.data && typeof error.data === 'object'
-        ? [error.data.node, error.data.xmlns, error.data.type].filter(Boolean).join('/') : ''
-      const message = typeof error?.message === 'string'
-        ? error.message.replace(/\+?\d{8,15}/g, '[nomor]').slice(0, 90) : ''
-      const context = [
-        Number.isFinite(serverCode) ? 'kode stanza ' + serverCode : '',
-        stanza ? 'tahap ' + stanza : ''
-      ].filter(Boolean).join(', ')
-      const stanzaCode = context ? ' (' + context + ')' : ''
-      console.warn('MyTwin WA: send failed', Number(serverCode) || Number(status) || 'unknown')
-      const detail = code && message ? code + stanzaCode + ': ' + message :
-        code + stanzaCode || message || 'WhatsApp'
-      item.reason = 'Pengiriman gagal atau belum terkonfirmasi (' + detail + '). Mode Sibuk tetap aktif.'
+      item.delivery = rejected ? 'rejected' : 'unknown'
+      const code = Number(error?.data?.serverCode)
+      item.reason = (rejected ? 'Ditolak WhatsApp' + (Number.isInteger(code) && code < 10000 ? ' (' + code + ')' : '') :
+        'Pengiriman belum diketahui') + '. Tidak dikirim ulang.'
       throw new Error(item.reason)
     }
   }

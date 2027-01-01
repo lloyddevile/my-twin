@@ -54,9 +54,9 @@ if ! ollama list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -Fxq "qwen2.5:1.5b
 fi
 
 WHATSAPP_DIR="$ROOT/desktop/whatsapp"
-if [[ ! -d "$WHATSAPP_DIR/node_modules/@whiskeysockets/baileys" || ! -d "$WHATSAPP_DIR/node_modules/qrcode" ]]; then
+if [[ ! -d "$WHATSAPP_DIR/node_modules/@whiskeysockets/baileys" || ! -d "$WHATSAPP_DIR/node_modules/qrcode" || ! -d "$WHATSAPP_DIR/node_modules/luxon" || ! -d "$WHATSAPP_DIR/node_modules/web-push" ]]; then
   echo "Memasang dependensi WhatsApp..."
-  (cd "$WHATSAPP_DIR" && npm install)
+  (cd "$WHATSAPP_DIR" && npm ci --ignore-scripts)
 fi
 
 if ! pkg-config --exists gtk+-3.0 webkit2gtk-4.1 2>/dev/null; then

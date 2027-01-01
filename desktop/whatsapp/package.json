@@ -3,11 +3,19 @@
   "type": "commonjs",
   "scripts": {
     "start": "node web.js",
-    "test": "node --test server.test.js web.test.js"
+    "test": "node --test server.test.js web.test.js",
+    "test:ui": "node browser-test.js",
+    "pretest": "cargo build --manifest-path ../../Cargo.toml --locked",
+    "pretest:ui": "cargo build --manifest-path ../../Cargo.toml --release --locked"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "7.4.0",
+    "luxon": "^3.7.2",
     "qrcode": "^1.5.4",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

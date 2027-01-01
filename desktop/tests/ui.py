@@ -37,6 +37,11 @@ window.__TAURI__ = { core: { async invoke(command, args) {
       fixture.assistant.notice = 'Kendali manual aktif.'
       return {...fixture.assistant}
     }
+    if (args.op === 'brain') return {facts:[],categories:['Identitas']}
+    if (args.op === 'events') return []
+    if (args.op === 'daily') return {day:'2027-01-01',incoming:[],accepted:[],important:[],problems:[],agenda:[],pending:[]}
+    if (args.op === 'providers') return {keys:[],usage:[]}
+    if (args.op === 'photo') return ''
     if (args.op === 'owner') return {owner:savedOwner, revision:'test'}
     if (args.op === 'saveOwner') { savedOwner = args.data.owner; return {...fixture.assistant} }
     if (args.op === 'save') savedConfig = args.data.config
@@ -147,7 +152,7 @@ async function runTest() {
   fixture.qrDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
   await syncWhatsapp()
   await tick()
-  check(whatsappQr.offsetWidth > 0 && whatsappQr.naturalWidth === 1, 'CSP data image')
+  check(get('wa-page-qr').offsetWidth > 0 && get('wa-page-qr').naturalWidth === 1, 'CSP data image')
   get('pairing-number').value = '628000000001'
   get('whatsapp-pair').click()
   await tick()

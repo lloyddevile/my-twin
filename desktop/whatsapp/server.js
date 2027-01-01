@@ -26,8 +26,12 @@ class WhatsApp {
       : fs.existsSync(this.legacyAllowedFile)
         ? [fs.readFileSync(this.legacyAllowedFile, 'utf8').trim()]
         : []
-    this.inbox = new Inbox(stored)
-    this.persistContacts()
+    // Older installs used root-level contacts. Preserve the active session once.
+    this.allowedFile=path.join(this.sessionDir,'allowed-numbers.txt')
+    this.legacyAllowedFile=path.join(this.sessionDir,'allowed-number.txt')
+    const scoped=fs.existsSync(this.allowedFile)?fs.readFileSync(this.allowedFile,'utf8').split(/\r?\n/):stored
+    this.inbox = new Inbox(scoped)
+    if (scoped.length) this.persistContacts()
     this.connection = 'idle'
     this.qrDataUrl = ''
     this.pairingCode = ''
@@ -37,6 +41,7 @@ class WhatsApp {
     this.generation = 0
     this.saving = Promise.resolve()
     this.assistant = new Assistant(this)
+    this.inbox.messages = this.assistant.journal.recent()
   }
 
   restore() {
@@ -73,6 +78,11 @@ class WhatsApp {
       allowedNumbers: this.inbox.numbers,
       allowedNumber: this.inbox.number,
       selfContact: this.inbox.numbers.some(number => this.isOwner(number)),
+      contacts: this.inbox.numbers.map(number => {
+        const cfg = this.assistant.memory.profile(this.assistant.contactFor(number))
+        return {number, name:cfg.name || this.names?.get(number) || '', relationship:cfg.relationship,
+          manual:this.assistant.paused(number), photo:this.photos?.get(number)}
+      }),
       messages: this.inbox.list(), assistant
     }
   }
@@ -101,7 +111,11 @@ class WhatsApp {
   replaceContact(number) {
     if (!validNumber(number)) throw new Error('Masukkan 8–15 digit dengan kode negara.')
     if (this.isOwner(number)) throw new Error(selfError)
-    this.inbox.setNumbers([number])
+    for (const old of this.inbox.numbers) if (old !== number) {
+      this.assistant.revoke(old)
+      this.assistant.removeContact(old)
+    }
+    this.inbox.reset([number])
     this.persistContacts()
     this.assistant.load()
     return this.status()
@@ -109,6 +123,7 @@ class WhatsApp {
 
   removeContact(number) {
     if (!this.inbox.hasNumber(number)) throw new Error('Nomor tidak ada di daftar kontak AI.')
+    this.assistant.revoke(number)
     this.inbox.removeNumber(number)
     this.persistContacts()
     this.assistant.removeContact(number)
@@ -116,48 +131,22 @@ class WhatsApp {
   }
 
   start(number) {
-    if (number) this.replaceContact(number)
+    if (number && !validNumber(number)) throw Error('Nomor kontak tidak valid.')
+    if (number && this.connection!=='loggedOut') this.replaceContact(number)
     if (this.connection === 'loggedOut') {
       const dir = fs.mkdtempSync(path.join(this.authDir, 'session-'))
       fs.writeFileSync(this.sessionFile + '.tmp', path.basename(dir), { mode: 0o600 })
       fs.renameSync(this.sessionFile + '.tmp', this.sessionFile)
       this.sessionDir = dir
+      this.allowedFile=path.join(dir,'allowed-numbers.txt')
+      this.legacyAllowedFile=path.join(dir,'allowed-number.txt')
+      this.inbox.reset(number?[number]:[])
+      this.persistContacts()
+      this.names = new Map()
+      this.photos = new Map()
+      this.inbox.reset(this.inbox.numbers)
       this.assistant.load()
     }
-    if (['idle', 'error', 'retry', 'loggedOut'].includes(this.connection)) {
-      clearTimeout(this.timer)
-      this.attempt = 0
-      this.connect()
-    }
-    return this.status()
-  }
-
-  legacyStart(number) {
-    if (number) this.addContact(number)
-    if (!validNumber(number)) throw new Error('Masukkan 8–15 digit dengan kode negara.')
-    if (this.isOwner(number)) throw new Error(selfError)
-    const changed = number !== this.inbox.number
-    if (changed) {
-      try {
-        fs.writeFileSync(this.allowedFile + '.tmp', number, { mode: 0o600 })
-        fs.renameSync(this.allowedFile + '.tmp', this.allowedFile)
-      } catch {
-        throw new Error('Nomor gagal disimpan. Periksa izin folder sesi.')
-      }
-      this.inbox.reset(number)
-    }
-    if (this.connection === 'loggedOut') {
-      // Keep the revoked credentials separate from the next pairing.
-      try {
-        const dir = fs.mkdtempSync(path.join(this.authDir, 'session-'))
-        fs.writeFileSync(this.sessionFile + '.tmp', path.basename(dir), { mode: 0o600 })
-        fs.renameSync(this.sessionFile + '.tmp', this.sessionFile)
-        this.sessionDir = dir
-      } catch {
-        throw new Error('Gagal menyiapkan sesi baru.')
-      }
-    }
-    if (changed || this.connection === 'loggedOut') this.assistant.load()
     if (['idle', 'error', 'retry', 'loggedOut'].includes(this.connection)) {
       clearTimeout(this.timer)
       this.attempt = 0
@@ -170,7 +159,8 @@ class WhatsApp {
     if (!validNumber(accountNumber)) throw new Error('Masukkan nomor akun WhatsApp 8–15 digit dengan kode negara.')
     this.pairingNumber = accountNumber
     this.pairingCode = ''
-    const result = this.start(number)
+    if(number && number!==accountNumber && this.connection!=='loggedOut' && !this.inbox.hasNumber(number))this.addContact(number)
+    const result = this.start(this.connection==='loggedOut' && number!==accountNumber ? number : undefined)
     return result
   }
 
@@ -285,6 +275,18 @@ class WhatsApp {
           }
         }
       })
+      const receipt = (id, stage) => {
+        if (generation === this.generation && id && stage) this.assistant.journal.receipt(id, stage)
+      }
+      socket.ws?.on('CB:ack,class:message', ({attrs}) => receipt(attrs?.id, attrs?.error ? 'rejected' : 'sent'))
+      socket.ev.on('messages.update', updates => {
+        for (const {key,update} of updates) if (key?.fromMe)
+          receipt(key.id, ({0:'rejected',2:'sent',3:'delivered',4:'read',5:'read'})[update.status])
+      })
+      socket.ev.on('message-receipt.update', updates => {
+        for (const {key,receipt:r} of updates) if (key?.fromMe)
+          receipt(key.id,r.readTimestamp?'read':r.receiptTimestamp?'delivered':null)
+      })
       socket.ev.on('messaging-history.set', ({ messages = [] }) => {
         if (generation !== this.generation || !this.inbox.numbers.length) return
         try {
@@ -302,7 +304,11 @@ class WhatsApp {
       socket.ev.on('messages.upsert', async event => {
         if (generation !== this.generation || this.connection !== 'open') return
         try {
-          for (const item of event.messages) {
+          const fresh = event.messages.filter(item => {
+            const ts = Number(item.messageTimestamp)*1000
+            return Number.isFinite(ts) && ts >= Date.now()-120000 && ts <= Date.now()+60000
+          })
+          for (const item of fresh) {
             const key = item.key
             if (key?.remoteJid?.endsWith('@lid') && !directNumber(key)) {
               const mapping = socket.signalRepository?.lidMapping
@@ -310,22 +316,42 @@ class WhatsApp {
               if (generation !== this.generation || this.connection !== 'open') return
               if (pn) item.key = { ...key, remoteJidAlt: pn }
             }
+            const sender=directNumber(item.key)
+            if (sender && !item.key?.fromMe && this.inbox.hasNumber(sender) && typeof item.pushName==='string') {
+              this.names ||= new Map()
+              this.names.set(sender,item.pushName.slice(0,60))
+            }
             if (item.key?.fromMe && (event.type === 'notify' ||
                 (event.type === 'append' && this.assistant.armed && Number(item.messageTimestamp) * 1000 >= this.assistant.armedAt))) {
               const number = directNumber(item.key)
               this.assistant.owner({ ...item, number })
             }
           }
-          this.inbox.receive(event, item => this.assistant.receive(item))
-        } catch (error) {
-          const code = typeof error?.code === 'string' ? error.code :
-            typeof error?.name === 'string' ? error.name : 'WhatsApp'
-          this.assistant.notice = 'Gagal mencatat pesan (' + code + '). Mode Sibuk tetap aktif.'
+          this.inbox.receive({...event,messages:fresh.filter(m=>!this.isOwner(directNumber(m.key)))}, item => this.assistant.receive(item))
+        } catch {
+          this.assistant.notice = 'Gagal mencatat pesan. Mode tidak berubah.'
         }
       })
     } catch {
       if (generation === this.generation) this.retry()
     }
+  }
+
+  async photo(number) {
+    if (!this.inbox.hasNumber(number) || !this.socket?.profilePictureUrl) return ''
+    const generation=this.generation
+    this.photos ||= new Map()
+    if (this.photos.has(number)) return this.photos.get(number)
+    this.photos.set(number,'')
+    try {
+      const uri=new URL(await this.socket.profilePictureUrl(number+'@s.whatsapp.net','preview'))
+      if (uri.protocol!=='https:' || !uri.hostname.endsWith('.whatsapp.net'))return ''
+      const response=await fetch(uri,{redirect:'error',signal:AbortSignal.timeout(4000)})
+      if(!response.ok || !(+response.headers.get('content-length')<524288)) return ''
+      const buffer=await require('sharp')(Buffer.from(await response.arrayBuffer()),{limitInputPixels:2000000}).resize(72,72).jpeg().toBuffer()
+      if(generation===this.generation && this.inbox.hasNumber(number))this.photos.set(number,'data:image/jpeg;base64,'+buffer.toString('base64'))
+    } catch {}
+    return this.photos.get(number)
   }
 
   handle(request) {
@@ -351,9 +377,10 @@ async function main() {
   const channel = new Socket({ fd: 0, readable: true, writable: true })
   const app = new WhatsApp(process.env.MYTWIN_AUTH_DIR, require('@whiskeysockets/baileys'), require('qrcode'))
   app.restore()
-  setInterval(() => app.assistant.memory.prune(), 3600000).unref()
+  setInterval(() => app.assistant.reminders(),15000).unref()
+  setInterval(() => { app.assistant.memory.prune(); app.assistant.journal.prune() }, 3600000).unref()
   channel.on('close', async () => {
-    app.stop()
+    app.stop('idle', true)
     await app.saving
     process.exit(0)
   })

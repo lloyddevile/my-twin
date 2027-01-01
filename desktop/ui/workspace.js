@@ -9,7 +9,7 @@ function drawContacts(numbers = []) {
   const list = byId('contact-list')
   list.replaceChildren(...numbers.map(number => {
     const row = element('div', '', 'bubble')
-    row.append(element('strong', '+' + number))
+    row.append(buttonCopy(contactName(contacts().find(c=>c.number===number)),()=>{activeContact=number;return openPage('style')}))
     const remove = element('button', 'Hapus', 'inline-action')
     remove.onclick = async () => {
       try {
@@ -27,6 +27,7 @@ byId('contact-form').onsubmit = async event => {
   event.preventDefault()
   const input = byId('contact-number')
   try {
+    activeContact=input.value.trim()
     await syncWhatsapp('whatsapp_add_contact', { number: input.value.trim() })
     input.value = ''
     drawContacts(status.allowedNumbers || [])
@@ -64,11 +65,12 @@ byId('owner-form').onsubmit = event => {
 }
 
 function drawLive(state) {
+  threads(state)
   const metrics = [
     ['WhatsApp', byId('connection-label').textContent],
     ['Pesan penting', String(status.messages.filter(item => item.important).length)],
     ['Kendali', state.armed ? 'Otomatis' : 'Manual'],
-    ['Mode · ' + (state.relationship || 'umum'), modes[state.mode] || '—'],
+    ['Mode · ' + (selectedContact()?.relationship || 'umum'), modes[state.mode] || '—'],
     ['Antrean', String(state.queued || 0)],
     [state.processing ? 'Sedang memproses' : 'Respons terakhir', state.latency == null ? '—' : state.latency + ' ms']
   ]
@@ -78,18 +80,19 @@ function drawLive(state) {
     return card
   }))
   const list = byId('live-list')
-  const key = JSON.stringify([status.allowedNumber, state.emergency?.id, status.messages])
+  const key = JSON.stringify([selectedNumber(), state.emergency?.id, status.messages])
   if (list.renderKey === key && list.childElementCount) return
   list.renderKey = key
-  const number = status.allowedNumber
-  list.replaceChildren(...status.messages.map(message => {
+  const number = selectedNumber()
+  list.replaceChildren(...status.messages.filter(m=>(m.number||status.allowedNumber)===number).map(message => {
     const card = element('article', '', 'bubble')
     if (message.important) card.classList.add('urgent')
     const time = Number.isFinite(message.timestamp) ?
-      new Date(message.timestamp).toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'}) + ' · ' : ''
-    card.append(element('strong', '+' + (message.number || number)))
-    card.append(element('small', time + (message.reason || 'Masuk')))
+      timeLabel(message.timestamp) + ' · ' : ''
+    card.append(element('strong',contactName(selectedContact())+(message.important?' · Penting':'')))
+    card.append(element('small', time + (message.reason || labels[message.delivery||message.state] || 'Masuk')))
     card.append(element('p', message.text))
+    if(message.kind&&!message.analyzed)card.append(buttonCopy('Analisis lokal',()=>analyzeMessage(message)))
     if (message.reply) {
       card.append(element('p', message.reply, 'ai-reply'))
       if ((message.number || number) !== number) return card
@@ -106,7 +109,9 @@ function drawLive(state) {
   if (!list.childElementCount) list.append(element('p', 'Belum ada pesan pada sesi ini.', 'hint'))
 }
 
-byId('manual').onclick = () => byId('takeover').click()
+byId('manual').onclick = async () => {
+  try{await api('takeover');await syncWhatsapp();toast('Semua chat diambil alih.')}catch(e){toast(e)}
+}
 byId('inspect-alert').onclick = async () => {
   await openPage('live')
   byId('live-list').querySelector('.urgent')?.scrollIntoView({ block: 'center' })
@@ -115,7 +120,7 @@ byId('inspect-alert').onclick = async () => {
 function fillTraining(question, answer) {
   byId('question').value = question.slice(0, 240)
   byId('draft').textContent = answer
-  byId('correction').value = answer.replace(/^\[Asisten AI\]\s*/, '').slice(0, 240)
+  byId('correction').value = answer.replace(/^\[Asisten AI\]\s*/, '').replace(/\s*✦$/, '').slice(0, 240)
   if (question.length > 240 || answer.length > 240) toast('Contoh dipotong. Periksa kembali sebelum menyimpan.')
   byId('correction').focus()
 }
@@ -157,6 +162,7 @@ byId('try-answer').onclick = async () => {
     const job = await runJob('simulate', { ...scope(), text, asContact: true })
     if (version === pageVersion && byId('question').value.trim() === text) {
       byId('draft').textContent = job.result
+      byId('draft').title=job.via||''
       if (!byId('correction').value) fillTraining(text, job.result)
     }
   } catch (error) {

@@ -7,15 +7,7 @@ use whatsapp::WhatsApp;
 // never blocks status polling, takeover, or WhatsApp connection events.
 fn reply_worker() {
     let input: Value = serde_json::from_reader(std::io::stdin().lock()).unwrap_or_default();
-    let result = if input["autoSend"] == true {
-        mytwin::personalized_auto(input["text"].as_str().unwrap_or(""), true, &input)
-    } else {
-        mytwin::personalized(input["text"].as_str().unwrap_or(""), true, &input)
-    };
-    println!("{}", match result {
-        Ok(reply) => json!({"reply": reply}),
-        Err(error) => json!({"error": error}),
-    });
+    println!("{}", mytwin::worker_reply(&input));
 }
 
 #[tauri::command]

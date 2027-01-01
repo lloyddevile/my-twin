@@ -6,7 +6,7 @@
       method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
       cache:'no-store', body:JSON.stringify(body), signal:AbortSignal.timeout(30000)
     })
-    if (response.status === 401 && !login) location.replace('/')
+    if (response.status === 401 && !login) location.replace(location.hash==='#inbox'?'/#inbox':'/')
     const data = await response.json()
     if (!response.ok) throw Error(data.error || 'Server tidak tersedia.')
     return data.result
@@ -33,7 +33,7 @@
       try {
         if (setup && password.value !== confirm.value) throw Error('Kedua password belum sama.')
         await post(setup ? 'setup' : 'login', {password:password.value})
-        location.replace('/')
+        location.replace(location.hash==='#inbox'?'/#inbox':'/')
       } catch (error) {
         document.getElementById('login-error').textContent = error.message
         button.disabled = false
@@ -73,8 +73,8 @@
   }
   document.querySelector('#page-menu').append(exit)
   document.querySelector('#history .hint').textContent = 'Riwayat yang diizinkan tersimpan di SQLite pada server hingga masa simpan berakhir.'
-  document.querySelector('#modes [name=schedule]').parentElement.lastChild.textContent = ' Jadwalkan tidur setiap hari (waktu server)'
-  document.querySelector('[name=notify]').parentElement.lastChild.textContent = ' Peringatan browser saat halaman terbuka, tanpa isi pesan'
+  document.querySelector('#modes [name=schedule]').parentElement.lastChild.textContent = ' Jadwalkan tidur setiap hari (zona pemilik)'
+  document.querySelector('[name=notify]').parentElement.lastChild.textContent = ' Izinkan peringatan generik untuk kontak ini, termasuk Web Push jika aktif'
   const notifications = document.querySelector('[name=notify]')
   const permit = document.createElement('button')
   permit.type = 'button'
@@ -98,7 +98,43 @@
   offline.className = 'danger'
   offline.textContent = 'Server tidak terjangkau. Status AI belum diketahui.'
   document.querySelector('nav').after(offline)
-  let notified
+  navigator.serviceWorker?.addEventListener('message',e=>{if(e.data==='inbox')openPage('live')})
+  let notified, pushActive=false, firstStatus=true
+  window.loadPush=async()=>{
+    const by=id=>document.getElementById(id)
+    by('device-push').hidden=false
+    const info=by('push-status'),button=by('push-action')
+    button.disabled=true
+    if(!('PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window)){
+      info.textContent='Web Push belum didukung di perangkat ini. Peringatan di halaman tetap tersedia.'
+      return
+    }
+    try {
+      const worker=await navigator.serviceWorker.ready
+      const sub=await worker.pushManager.getSubscription()
+      const request=data=>post('command',{command:'assistant',args:{op:'push',data}})
+      const state=await request({op:'status',endpoint:sub?.endpoint})
+      pushActive=state.enabled
+      info.textContent=pushActive?'Langganan aktif di perangkat ini. Pengiriman saat aplikasi tertutup bergantung pada browser dan sistem.':'Pesan generik bisa diterima saat halaman ditutup di perangkat yang mendukung.'
+      button.textContent=pushActive?'Cabut langganan':'Aktifkan di perangkat ini'
+      button.disabled=false
+      button.onclick=async()=>{
+        button.disabled=true
+        try{
+          if(pushActive){
+            await request({op:'remove',endpoint:sub.endpoint})
+            await sub.unsubscribe()
+          }else{
+            if(await Notification.requestPermission()!=='granted')throw Error('Izin notifikasi belum diberikan.')
+            const key=Uint8Array.from(atob(state.key.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+            const subscription=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})
+            await request({op:'subscribe',subscription})
+          }
+          await window.loadPush()
+        } catch(e){toast(e);button.disabled=false}
+      }
+    }catch(e){info.textContent='Status push belum tersedia. '+e.message}
+  }
   window.myTwinWeb = async (command, args) => {
     if (command === 'assistant' && args.op === 'speak') {
       if (!window.speechSynthesis) throw Error('Perangkat tidak mendukung pembacaan suara.')
@@ -117,17 +153,21 @@
     })
     if (command === 'whatsapp_status') {
       offline.hidden = true
-      const event = data.assistant?.emergency
-      if (event && event.id !== notified && window.Notification?.permission === 'granted' &&
-          'serviceWorker' in navigator) {
-        notified = event.id
-        post('command', {command:'assistant', args:{op:'profile'}}).then(profile => {
-          if (profile.config.notify && profile.emergency?.id === event.id) {
-            return navigator.serviceWorker.ready.then(worker => worker.showNotification('MyTwin', {
-              body:'Pesan penting. Buka Dashboard untuk mengambil alih.', tag:'mytwin-urgent'
-            }))
-          }
-        }).catch(() => {})
+      const event = data.assistant?.latestAlert
+      // An old alert should not trigger a new notification every time the page opens.
+      if(firstStatus) { notified=event?.id; firstStatus=false }
+      if(event?.notify && event.id!==notified && Date.now()-event.updated<30000 &&
+        window.Notification?.permission==='granted' && 'serviceWorker' in navigator) {
+        notified=event.id
+        navigator.serviceWorker.ready.then(async worker=>{
+          const sub=await worker.pushManager?.getSubscription()
+          if(sub && (await post('command',{command:'assistant',args:{op:'push',data:{op:'status',endpoint:sub.endpoint}}})).enabled)return
+          const tag='mytwin-'+(event.tag||'active')
+          if ((await worker.getNotifications({tag})).length) return
+          await worker.showNotification('MyTwin',{
+            body:'Ada pembaruan. Buka MyTwin untuk melihatnya.',tag,renotify:false
+          })
+        }).catch(()=>{})
       }
     }
     return data

@@ -10,10 +10,11 @@ const ui = path.resolve(__dirname, '../ui')
 const types = { js:'text/javascript', svg:'image/svg+xml', css:'text/css', png:'image/png',
   webmanifest:'application/manifest+json', html:'text/html' }
 const files = new Set(['app.js', 'workspace.js', 'dashboard.js', 'practice.js', 'web.js',
-  'style.css', 'web.css', 'grain.svg', 'phone.svg', 'cat.svg', 'icon-192.png', 'icon-512.png',
+  'hub.js', 'hub.css', 'style.css', 'web.css', 'grain.svg', 'phone.svg', 'cat.svg', 'icon-192.png', 'icon-512.png',
   'manifest.webmanifest', 'sw.js'])
 const commands = new Map([['whatsapp_status','status'], ['whatsapp_start','start'], ['whatsapp_add_contact','addContact'], ['whatsapp_remove_contact','removeContact'], ['whatsapp_pair','pair'], ['whatsapp_stop','stop']])
 const operations = new Set(['raw','monitor','profile','history','mode','takeover','job','saveOwner',
+  'brain','photo','providers','fact','deleteFact','events','event','deleteEvent','daily','source','pause','dismiss','settings','push','key',
   'owner','review','save','clear','simulate','analyze','summary'])
 const token = () => randomBytes(32).toString('base64url')
 
@@ -130,13 +131,20 @@ function start() {
   process.env.MYTWIN_WORKER ||= path.join(root,'target/release',process.platform === 'win32' ? 'mytwin.exe' : 'mytwin')
   fs.accessSync(process.env.MYTWIN_WORKER, fs.constants.X_OK)
   process.env.MYTWIN_OWNER_FILE ||= process.env.MYTWIN_DATA ? path.join(dir,'owner.local.json') : path.join(root,'owner.local.json')
+  process.env.MYTWIN_DATA ||= dir
   const app = new WhatsApp(auth,require('@whiskeysockets/baileys'),require('qrcode'))
+  app.push = require('./push').createPush(app.assistant.memory.db,dir)
+  setInterval(()=>app.assistant.reminders(),15000).unref()
   const server = createWeb(app,origin,passwords,process.env.MYTWIN_SETUP_TAILSCALE_USER)
-  server.listen(port,'127.0.0.1', () => {
+  const bind = process.env.MYTWIN_BIND || '127.0.0.1'
+  if(bind!=='127.0.0.1' && (!origin.startsWith('https://') || !passwords.configured())) {
+    throw Error('Untuk jaringan privat, atur origin HTTPS dan buat password melalui loopback terlebih dahulu.')
+  }
+  server.listen(port,bind, () => {
     console.log('MyTwin: ' + origin)
     app.restore()
   })
-  setInterval(() => app.assistant.memory.prune(),3600000).unref()
+  setInterval(() => { app.assistant.memory.prune(); app.assistant.journal.prune() },3600000).unref()
   let stopping = false
   async function stop() {
     if (stopping) return
@@ -152,4 +160,4 @@ function start() {
   process.once('SIGINT',stop)
 }
 if (require.main === module) start()
-module.exports = {createWeb}
+module.exports = {createWeb,start}

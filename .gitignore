@@ -36,3 +36,13 @@
 # Editor and OS files
 .DS_Store
 .vscode/
+
+# Android build and local secrets
+/android/build/
+*.apk
+*.jks
+*.p12
+*.keystore
+**/push-vapid.json
+*.sqlite-*
+*.env.tmp

@@ -2,7 +2,7 @@ const { DatabaseSync } = require('node:sqlite')
 const path = require('node:path')
 
 const defaults = {
-  relationship: 'umum', period: 'hari kerja', from: '14:00', until: '16:00',
+  name: '', language: 'Indonesia', learn: true, limits: [], relationship: 'umum', period: 'hari kerja', from: '14:00', until: '16:00',
   activity: 'focus', keywords: '', corrections: [],
   memory: false, days: 7, tone: 'santai', nickname: '', emoji: 'sesekali',
   length: 'singkat', preferences: '', facts: '', example: '', model: 'qwen2.5:1.5b',
@@ -10,8 +10,8 @@ const defaults = {
   seconds: 2, notify: true
 }
 const choices = {
-  relationship: ['umum', 'pacar', 'keluarga', 'teman', 'dosen', 'anggota komisariat'],
-  activity: ['focus', 'busy', 'gaming'], period: ['hari kerja', 'akhir pekan', 'setiap hari'],
+  language:['Indonesia','Sasak','Campuran'], relationship: ['rekan kerja','umum', 'pacar', 'keluarga', 'teman', 'dosen', 'anggota komisariat'],
+  activity: ['focus','busy','gaming','class','coding','meeting','travel','sleep'], period: ['hari kerja', 'akhir pekan', 'setiap hari'],
   days: [1, 7, 30, 90], seconds: [2, 5, 10, 30], tone: ['santai', 'formal', 'hangat'],
   emoji: ['tanpa emoji', 'sesekali', 'sering'], length: ['singkat', 'sedang', 'panjang']
 }
@@ -20,6 +20,11 @@ function validate(input) {
   const result = {}
   for (const [key, fallback] of Object.entries(defaults)) {
     const value = input[key]
+    if (key === 'limits') {
+      if (!Array.isArray(value) || !value.every(v => require('./knowledge').categories.includes(v))) throw Error('Batas informasi tidak valid.')
+      result.limits = [...new Set(value)]
+      continue
+    }
     if (key === 'corrections') {
       if (!Array.isArray(value) || value.length > 12) throw new Error('Maksimal 12 koreksi per kontak.')
       result[key] = value.map(pair => {
@@ -51,6 +56,15 @@ function validate(input) {
 class Memory {
   constructor(dir) {
     this.db = new DatabaseSync(path.join(dir, 'mytwin.sqlite'))
+    // Take a consistent, one-time snapshot before extending a legacy database.
+    const legacy=this.db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('profiles','workspace')").all()
+    if(legacy.some(t=>t.name==='profiles')&&!legacy.some(t=>t.name==='workspace')){
+      const backup=path.join(dir,'before-brain.sqlite')
+      if(!require('node:fs').existsSync(backup)){
+        this.db.prepare('VACUUM INTO ?').run(backup)
+        require('node:fs').chmodSync(backup,0o600)
+      }
+    }
     this.db.exec(`
       PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS profiles(
@@ -139,12 +153,14 @@ class Memory {
     return this.db.prepare('SELECT summary FROM profiles WHERE contact=?').get(contact)?.summary || ''
   }
 
-  context(contact, ref) {
+  context(contact, ref, cutoff = 0, learn = true) {
     this.prune()
     if (!this.profile(contact).memory) return ''
     const current = this.db.prepare('SELECT id FROM history WHERE contact=? AND ref=?').get(contact, ref)
     if (!current) return ''
-    const rows = this.rows(contact, 100, current.id)
+    const rows = this.rows(contact, 100, current.id).filter(r =>
+      r.at > cutoff && (r.role === 'kontak' || (learn && r.role === 'pemilik')) &&
+      !require('./knowledge').blocked(r.body))
     const examples = rows.filter(r => r.role === 'pemilik').slice(-5)
     const previous = [...new Set([...examples, ...rows.slice(-8)])]
       .sort((a, b) => a.at - b.at || a.id - b.id)
@@ -156,9 +172,15 @@ class Memory {
     this.db.prepare('UPDATE profiles SET summary=?,oldest=? WHERE contact=?').run(text, oldest, contact)
   }
 
-  stats(contact) {
-    return this.db.prepare(`SELECT date(at/1000,'unixepoch','localtime') AS day, role, count(*) AS count
-      FROM history WHERE contact=? GROUP BY day,role ORDER BY day DESC`).all(contact)
+  stats(contact, zone='Asia/Makassar') {
+    const groups=new Map()
+    for(const {at,role} of this.db.prepare('SELECT at,role FROM history WHERE contact=? ORDER BY at DESC').iterate(contact)){
+      const day=require('luxon').DateTime.fromMillis(at,{zone}).toISODate()
+      const key=day+role
+      if(!groups.has(key))groups.set(key,{day,role,count:0})
+      groups.get(key).count++
+    }
+    return [...groups.values()]
   }
 }
 module.exports = { Memory, defaults, validate }
