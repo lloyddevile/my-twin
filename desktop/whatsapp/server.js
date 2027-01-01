@@ -286,27 +286,41 @@ class WhatsApp {
         }
       })
       socket.ev.on('messaging-history.set', ({ messages = [] }) => {
-        if (generation !== this.generation || !this.inbox.number || this.isOwner(this.inbox.number)) return
+        if (generation !== this.generation || !this.inbox.numbers.length) return
         try {
-          this.assistant.memory.importMessages(this.assistant.contact, this.inbox.number + '@s.whatsapp.net', messages)
+          for (const message of messages) {
+            const jid = message.key?.remoteJid
+            const number = directNumber(message.key)
+            if (this.inbox.hasNumber(number)) {
+              this.assistant.memory.importMessages(this.assistant.contactFor(number), jid, [message])
+            }
+          }
         } catch {
           this.assistant.notice = 'Gagal menyimpan riwayat WhatsApp.'
         }
       })
-      socket.ev.on('messages.upsert', event => {
-        if (generation !== this.generation || this.connection !== 'open' || this.isOwner(this.inbox.number)) return
+      socket.ev.on('messages.upsert', async event => {
+        if (generation !== this.generation || this.connection !== 'open') return
         try {
           for (const item of event.messages) {
+            const key = item.key
+            if (key?.remoteJid?.endsWith('@lid') && !directNumber(key)) {
+              const mapping = socket.signalRepository?.lidMapping
+              const pn = await mapping?.getPNForLID(key.remoteJid).catch(() => null)
+              if (generation !== this.generation || this.connection !== 'open') return
+              if (pn) item.key = { ...key, remoteJidAlt: pn }
+            }
             if (item.key?.fromMe && (event.type === 'notify' ||
                 (event.type === 'append' && this.assistant.armed && Number(item.messageTimestamp) * 1000 >= this.assistant.armedAt))) {
-              this.assistant.owner(item)
+              const number = directNumber(item.key)
+              this.assistant.owner({ ...item, number })
             }
           }
           this.inbox.receive(event, item => this.assistant.receive(item))
-        } catch {
-          this.assistant.mode = 'available'
-          this.assistant.disarm()
-          this.assistant.notice = 'Gagal mencatat pesan. Periksa penyimpanan lokal.'
+        } catch (error) {
+          const code = typeof error?.code === 'string' ? error.code :
+            typeof error?.name === 'string' ? error.name : 'WhatsApp'
+          this.assistant.notice = 'Gagal mencatat pesan (' + code + '). Mode Sibuk tetap aktif.'
         }
       })
     } catch {
