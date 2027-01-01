@@ -125,6 +125,17 @@ const makeMessagesSocket = (config) => {
         const readType = privacySettings.readreceipts === 'all' ? 'read' : 'read-self';
         await sendReceipts(keys, readType);
     };
+    const runSendStage = async (stage, action) => {
+        try {
+            return await action()
+        }
+        catch (error) {
+            if (error && typeof error.message === 'string' && !error.message.startsWith(stage + ':')) {
+                error.message = `${stage}: ${error.message}`
+            }
+            throw error
+        }
+    }
     const getUSyncDevices = async (jids, useCache, ignoreZeroDevices) => {
         const deviceResults = []
         if (!useCache) {
@@ -262,7 +273,7 @@ const makeMessagesSocket = (config) => {
         }));
         return { nodes, shouldIncludeDeviceIdentity };
     };
-    const relayMessage = async (jid, message, { messageId: msgId, participant, additionalAttributes, additionalNodes, useUserDevicesCache, cachedGroupMetadata, useCachedGroupMetadata, statusJidList, AI = true }) => {
+    const relayMessage = async (jid, message, { messageId: msgId, participant, additionalAttributes, additionalNodes, useUserDevicesCache, cachedGroupMetadata, useCachedGroupMetadata, statusJidList, AI = true, forceSessionRefresh = false }) => {
         const meId = authState.creds.me.id;
         let shouldIncludeDeviceIdentity = false;
         let didPushAdditional = false
@@ -395,7 +406,8 @@ const makeMessagesSocket = (config) => {
                         devices.push({ user: meUser })
                     }
                     if (additionalAttributes?.['category'] !== 'peer') {
-                        const additionalDevices = await getUSyncDevices([meId, jid], !!useUserDevicesCache, true)
+                        const additionalDevices = await runSendStage('device discovery', () =>
+                            getUSyncDevices([meId, jid], !!useUserDevicesCache, true))
                         devices.push(...additionalDevices)
                     }
                 }
@@ -413,10 +425,10 @@ const makeMessagesSocket = (config) => {
                     }
                     allJids.push(jid)
                 }
-                await assertSessions(allJids, false);
+                await runSendStage('session provisioning', () => assertSessions(allJids, forceSessionRefresh));
                 const [{ nodes: meNodes, shouldIncludeDeviceIdentity: s1 }, { nodes: otherNodes, shouldIncludeDeviceIdentity: s2 }] = await Promise.all([
-                    createParticipantNodes(meJids, meMsg, extraAttrs),
-                    createParticipantNodes(otherJids, message, extraAttrs)
+                    runSendStage('encrypt owner devices', () => createParticipantNodes(meJids, meMsg, extraAttrs)),
+                    runSendStage('encrypt recipient devices', () => createParticipantNodes(otherJids, message, extraAttrs))
                 ])
                 participants.push(...meNodes);
                 participants.push(...otherNodes);
@@ -502,7 +514,7 @@ const makeMessagesSocket = (config) => {
                 stanza.content.push(...additionalNodes);
             }
             logger.debug({ msgId }, `sending message to ${participants.length} devices`);
-            await sendNode(stanza);
+            await runSendStage('relay stanza', () => sendNode(stanza));
         });
         message = Types_1.WAProto.Message.fromObject(message)
         const messageJSON = {
@@ -829,7 +841,11 @@ const makeMessagesSocket = (config) => {
                     cachedGroupMetadata: options.cachedGroupMetadata,
                     additionalNodes: isAiMsg ? additionalNodes : options.additionalNodes,
                     additionalAttributes,
-                    statusJidList: options.statusJidList
+                    statusJidList: options.statusJidList,
+                    AI: options.AI !== false,
+                    useUserDevicesCache: options.useUserDevicesCache,
+                    useCachedGroupMetadata: options.useCachedGroupMetadata,
+                    forceSessionRefresh: options.forceSessionRefresh === true
                 });
                 if (config.emitOwnEvents) {
                     process.nextTick(() => {
