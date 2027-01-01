@@ -1,6 +1,8 @@
 # Build output
 /target/
 /desktop/target/
+/MyTwin-server.tar.gz
+/desktop/gen/schemas/windows-schema.json
 
 # Node dependencies
 /desktop/whatsapp/node_modules/
@@ -15,8 +17,19 @@
 **/*.sqlite3
 
 # Local environment and logs
+/owner.local.json
+/.mytwin-server/
+/owner.local.json.*.tmp
 .env
 .env.*
+*.env
+*.key
+*.pem
+**/password.json
+**/allowed-number*.txt
+**/assistant-mode.txt
+**/pairing-pending
+**/last-connected.txt
 !.env.example
 *.log
 
