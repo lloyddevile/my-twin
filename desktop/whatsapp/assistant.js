@@ -155,49 +155,44 @@ class Assistant {
   }
 
   receive(item) {
-    const key = this.contact + '/' + item.key.id
+    const contact = this.contactFor(item.number)
+    const config = this.memory.profile(contact)
+    item.contact = contact
+    item.config = config
+    const key = contact + '/' + item.key.id
     if (this.seen.has(key)) {
       item.reason = 'Pesan sudah pernah diterima.'
       return
     }
     this.seen.add(key)
     if (this.seen.size > 2048) this.seen.delete(this.seen.values().next().value)
-    this.memory.add(this.contact, item.key.id, 'kontak', item.text)
+    this.memory.add(contact, item.key.id, 'kontak', item.text)
     const socket = this.app.socket
-    if (this.config.memory && !this.historyRequested && socket?.fetchMessageHistory &&
+    if (config.memory && !this.historyRequested.has(contact) && socket?.fetchMessageHistory &&
         Number.isFinite(item.timestamp) && !item.kind && Date.now() - item.timestamp < 60000) {
-      this.historyRequested = true
-      const contact = this.contact
+      this.historyRequested.add(contact)
       Promise.resolve().then(() => {
-        if (socket === this.app.socket && contact === this.contact && this.config.memory) {
+        if (socket === this.app.socket && config.memory) {
           return socket.fetchMessageHistory(100, item.key, item.timestamp)
         }
       }).catch(() => {
-        if (contact === this.contact && socket === this.app.socket) {
+        if (socket === this.app.socket) {
           this.notice = 'Riwayat lama belum tersedia. AI memakai konteks lokal.'
         }
       })
     }
-    if (urgent.test(item.text)) {
-      this.mode = 'available'
-      this.disarm()
-      item.reason = 'Pesan penting atau mendesak. Balas sendiri.'
-      this.alert(item.reason, true)
-      return
-    }
     const mode = this.effective()
-    if (mode === 'available' && !this.notice) this.alert('Ada pesan baru di MyTwin.')
+    const lower = item.text.toLowerCase()
+    const keywords = ['darurat', 'urgent', ...(config.keywords || '').split(',')]
+    item.important = keywords.some(word => word.trim() && lower.includes(word.trim().toLowerCase()))
+    if (item.important) this.alert('Ada pesan penting di MyTwin.', true)
+    else if (mode === 'available' && !this.notice) this.alert('Ada pesan baru di MyTwin.')
     if (!this.armed || !automaticModes.has(mode)) {
       item.reason = 'AI belum aktif saat pesan diterima.'
       return
     }
-    if (item.kind || item.text.includes('[Asisten AI]')) {
+    if (item.kind || item.text.includes('[Asisten AI]') || item.text.trimEnd().endsWith(' ✦')) {
       item.reason = 'Media atau pesan dari AI perlu ditangani sendiri.'
-      return
-    }
-    if (!Number.isFinite(item.timestamp) || item.timestamp > Date.now() + 5000 ||
-        item.timestamp < this.armedAt || Date.now() - item.timestamp > 60000) {
-      item.reason = 'Pesan lama atau waktu pesan tidak valid.'
       return
     }
     item.reason = 'Menunggu giliran AI…'
