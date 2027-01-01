@@ -202,7 +202,7 @@ class Assistant {
 
   schedule() {
     if (!this.armed || this.running || this.timer || !this.queue.length) return
-    const wait = Math.max(500, this.config.seconds * 1000)
+    const wait = Math.max(500, (this.queue[0]?.config?.seconds ?? this.config.seconds) * 1000)
     this.timer = setTimeout(() => {
       this.timer = null
       this.respond()
@@ -215,49 +215,49 @@ class Assistant {
     if (!this.armed || !automaticModes.has(mode)) return
     const item = this.queue.shift()
     const { inbox, socket } = this.app
+    const contact = item.contact || this.contactFor(item.number)
+    const config = item.config || this.memory.profile(contact)
     const version = this.version
     const controller = new AbortController()
     this.running = { controller, item }
     const current = () => this.effective() === mode && this.armed &&
       !controller.signal.aborted && version === this.version &&
       this.app.connection === 'open' && socket === this.app.socket &&
-      !this.app.isOwner(inbox.number) && inbox.messages.includes(item)
+      !this.app.isOwner(item.number) && inbox.messages.includes(item)
     try {
       if (!current()) return
-      if (Date.now() - item.timestamp > 180000) {
-        item.reason = 'Antrean terlalu lama. Periksa pesan sendiri.'
-        return
-      }
       item.reason = 'AI sedang menjawab…'
       const started = Date.now()
       const result = await this.generate({
-        text: item.text, config: this.config, mode,
-        context: this.memory.context(this.contact, item.key.id)
+        text: item.text, config, mode, autoSend: true,
+        context: this.memory.context(contact, item.key.id)
       }, controller.signal)
       if (!current()) return
       this.latency = Date.now() - started
-      const reply = result.reply
-      if (result.error || typeof reply !== 'string' || !reply.startsWith('[Asisten AI] ') ||
-          /ALIHKAN|https?:\/\/|\b\d{6,}\b/i.test(reply) || urgent.test(reply)) {
+      const reply = formatReply(result.reply)
+      if (result.error || !reply) {
         item.reason = result.error || 'Jawaban perlu ditangani sendiri.'
         this.alert(item.reason, true)
         return
       }
-      this.ownReplies.add(reply)
-      if (this.ownReplies.size > 10) this.ownReplies.delete(this.ownReplies.values().next().value)
+      item.sendMessageId = this.app.baileys.generateMessageIDV2(socket.user?.id)
+      this.ownReplies.add(item.sendMessageId)
+      if (this.ownReplies.size > 256) this.ownReplies.delete(this.ownReplies.values().next().value)
       this.notice = ''
       await inbox.send(item, reply, socket)
-      if (current()) this.memory.add(this.contact, 'out:' + item.key.id, 'otomatis', reply)
+      if (current()) this.memory.add(contact, 'out:' + item.key.id, 'otomatis', reply)
     } catch {
       if (!current()) return
       if (item.state === 'unknown') {
-        this.mode = 'available'
-        this.disarm()
+        // A rejected/timeout send can still have reached WhatsApp. Keep the
+        // user's automatic mode armed for future messages, but never retry
+        // this one automatically because that could create a duplicate.
+        this.notice = item.reason
         this.alert(item.reason, true)
       } else if (item.state === 'sent') {
         this.notice = 'Terkirim, tetapi riwayat gagal disimpan.'
       } else {
-        item.reason = 'AI gagal menjawab. Periksa Ollama dan model lokal.'
+        item.reason = 'AI gagal menjawab. Periksa provider dan koneksi server.'
         this.alert(item.reason, true)
       }
     } finally {
