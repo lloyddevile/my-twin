@@ -1,12 +1,16 @@
 const modes = { busy: 'Sibuk', available: 'Tersedia', focus: 'Fokus', gaming: 'Gaming', sleep: 'Tidur' }
 const descriptions = {
+  whatsapp: 'Pisahkan nomor akun WhatsApp untuk pairing dari daftar kontak yang boleh dibalas AI.',
+  live: 'Status kontak aktif dan 50 pesan terbaru. Diperbarui setiap dua detik.',
+  owner: window.myTwinWeb ? 'Profil pemilik tersimpan di server, bukan di HP.' : 'Identitas dan kebiasaan pemilik, disimpan lokal di perangkat ini.',
+  training: 'Ajarkan cara membalas dengan pasangan pesan dan jawaban pilihanmu.',
   history: 'Baca kembali percakapan yang sudah kamu izinkan untuk disimpan.',
   memory: 'Pilih apa yang boleh diingat MyTwin dan berapa lama.',
   style: 'Tentukan gaya bahasa dan batas informasi yang boleh digunakan AI.',
   modes: 'Pilih kapan MyTwin membantu dan kapan kamu memegang kendali.',
   analytics: 'Ikuti aktivitas pesan pada sesi ini dan riwayat yang tersimpan.',
   preferences: 'Atur koneksi, model lokal, dan pemberitahuan.',
-  system: 'Pantau sumber daya laptop dan model lokal.'
+  system: 'Pantau sumber daya sistem dan model Ollama.'
 }
 let page = 'home'
 let profile
@@ -38,17 +42,25 @@ function syncControls(state) {
   const badge = byId('reply-mode')
   badge.hidden = status.connection !== 'open'
   badge.textContent = status.selfContact ? 'Ganti nomor' : state.armed ? 'Otomatis' : 'Manual'
-  badge.title = status.selfContact ? 'Atur nomor pengirim' : 'Atur balasan otomatis di halaman Mode'
-  busy.disabled = configuring || modeChanging || state.scheduled
-  byId('alerts').hidden = !state.armed && !state.notice
-  byId('notice').textContent = state.armed ? 'Balasan otomatis aktif untuk +' + status.allowedNumber : state.notice
-  byId('takeover').textContent = state.armed ? 'Ambil alih' : 'Tutup'
+  badge.title = status.selfContact ? 'Kelola daftar kontak AI' : 'Atur balasan otomatis di halaman Mode'
+  busy.disabled = configuring || modeChanging || state.scheduled || !!state.emergency
+  const smart = state.base === 'smart'
+  const alert = byId('alerts')
+  alert.hidden = !state.armed && !state.notice && !state.emergency && !smart
+  alert.classList.toggle('urgent', !!state.emergency)
+  byId('inspect-alert').hidden = !state.emergency
+  const notice = state.emergency ? state.emergency.count + ' pesan penting · AI dihentikan. Periksa Dashboard.' :
+    state.armed ? 'Balasan otomatis aktif untuk ' + (status.allowedNumbers?.length || (status.allowedNumber ? 1 : 0)) + ' kontak' :
+    smart ? 'Jadwal pintar aktif · ' + modes[state.mode] : state.notice || ''
+  if (byId('notice').textContent !== notice) byId('notice').textContent = notice
+  byId('takeover').textContent = state.armed || smart || state.emergency ? 'Ambil alih' : 'Tutup'
+  if (page === 'live') drawLive(status.assistant || state)
   for (const button of document.querySelectorAll('[data-mode]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.mode === state.mode))
-    button.disabled = state.scheduled || modeChanging
+    button.setAttribute('aria-pressed', String(button.dataset.mode === (smart ? 'smart' : state.mode)))
+    button.disabled = (state.scheduled && !smart) || modeChanging || !!state.emergency
   }
   byId('auto-preview').textContent = status.selfContact
-    ? 'Buka WhatsApp dan ganti nomor akunmu dengan nomor pengirim lain.'
+    ? 'Keluarkan nomor akun yang ditautkan dari daftar kontak AI.'
     : state.preview || 'Pesan teks baru diproses Qwen secara berurutan.'
 }
 
@@ -106,7 +118,7 @@ function drawAnalytics(stats) {
     'Pesan masuk': messages.length,
     'Sudah terkirim': messages.filter(m => m.state === 'sent').length,
     'Menunggu balasan': messages.filter(m => m.state === 'ready').length,
-    'Periksa WhatsApp': messages.filter(m => m.state === 'unknown').length
+    'Gagal terkirim': messages.filter(m => m.state === 'unknown').length
   })
   const days = new Map()
   for (const entry of stats) {
@@ -143,6 +155,12 @@ async function openPage(name) {
   clearInterval(ticker)
   page = name
   profile = null
+  byId('owner-form').reset()
+  byId('training-form').reset()
+  byId('training-list').replaceChildren()
+  byId('live-list').replaceChildren()
+  byId('live-list').renderKey = null
+  byId('draft').textContent = ''
   byId('review-area').hidden = true
   byId('review-text').value = ''
   byId('timeline').replaceChildren()
@@ -153,6 +171,7 @@ async function openPage(name) {
     if (button.dataset.page === name) {
       button.setAttribute('aria-current', 'page')
       byId('page-title').textContent = button.textContent
+      byId('nav-title').textContent = name === 'home' ? 'MyTwin' : button.textContent
     } else button.removeAttribute('aria-current')
   }
   for (const section of document.querySelectorAll('.sheet section')) section.hidden = true
@@ -164,9 +183,16 @@ async function openPage(name) {
     const result = await api('profile')
     if (version !== pageVersion) return
     profile = result
+    if (name === 'whatsapp') drawContacts(status.allowedNumbers || [])
+    if (name === 'owner') {
+      const info = await api('owner')
+      if (version !== pageVersion) return
+      loadOwner(info)
+    }
+    if (name === 'training') drawTraining(result.config.corrections || [])
     byId('erase').disabled = !profile.number
     document.querySelector('[name=memory]').disabled = !profile.number
-    byId('scope').textContent = name === 'system' ? 'Perangkat lokal' : profile.number ? '+' + profile.number : 'Profil simulasi'
+    byId('scope').textContent = ['system', 'owner'].includes(name) ? (window.myTwinWeb ? 'Server MyTwin' : 'Perangkat lokal') : profile.number ? '+' + profile.number : 'Profil simulasi'
     if (['history', 'analytics', 'memory'].includes(name)) {
       const data = await api('history')
       if (version !== pageVersion || result.number !== data.number) return
@@ -240,7 +266,7 @@ async function analyzeMessage(message) {
   showOutput('Menganalisis media lokal…')
   const version = revision
   try {
-    await runJob('analyze', { number: status.allowedNumber, version: status.assistant.version, id: message.id })
+    await runJob('analyze', { number: message.number || status.allowedNumber, version: status.assistant.version, id: message.id })
     await syncWhatsapp()
     if (version === revision) {
       mediaBusy = false
@@ -255,8 +281,18 @@ async function analyzeMessage(message) {
   }
 }
 
+byId('more-pages').onclick = () => byId('page-menu').showModal()
+byId('nav-inbox').onclick = () => openPage('live')
+byId('page-menu').addEventListener('click', event => {
+  if (event.target === byId('page-menu') && event.clientX > event.target.getBoundingClientRect().right) {
+    event.target.close()
+  }
+})
 for (const button of document.querySelectorAll('[data-page]')) {
-  button.onclick = () => openPage(button.dataset.page)
+  button.onclick = () => {
+    byId('page-menu').close()
+    openPage(button.dataset.page)
+  }
 }
 for (const button of document.querySelectorAll('[data-mode]')) {
   button.onclick = () => changeMode(button.dataset.mode)
@@ -314,7 +350,7 @@ byId('delete-dialog').querySelector('form').onsubmit = event => {
   byId('delete-dialog').close()
   if (event.submitter?.value === 'delete') commit('clear', { all: byId('delete-dialog').dataset.all === 'true' })
 }
-byId('open-wa').onclick = () => { openPage('home'); settings.showModal() }
+byId('open-wa').onclick = () => openPage('whatsapp')
 showOutput()
 updateChart([])
 refresh()
