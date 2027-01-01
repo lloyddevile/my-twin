@@ -1,0 +1,29 @@
+﻿.login { background-color:var(--ink); min-height:100dvh }
+#login { display:grid; gap:18px; width:min(420px,92vw) }
+#login h1 { font-size:42px; line-height:1; margin:0 }
+#login-error:empty { display:none }
+body.login { background:radial-gradient(ellipse at 50% 0,#403253,transparent 65%),var(--ink) }
+#login .primary { background:var(--lime); color:var(--ink) }
+#login .check { font-size:14px; font-weight:600; align-items:center; min-height:36px }
+#login p:not(#login-error) { color:#5b5564; margin-top:-8px }
+#login-error { color:#9d1139 }
+#logout { color:#ffb1ca }
+@media(max-width:660px) {
+  body { grid-template-columns:minmax(0,1fr); align-content:start; gap:14px }
+  .login { align-content:center }
+  nav { justify-content:flex-start; flex-wrap:nowrap; overflow:auto; width:100%; border-radius:16px }
+  nav button { flex:none; min-height:42px }
+  #workspace { grid-template-columns:minmax(0,1fr); width:100%; min-height:0 }
+  .sheet-title { position:static; width:100% }
+  .sheet-title img { display:none }
+  .sheet { width:100%; padding:18px }
+  .sheet input,.sheet textarea,.sheet select,dialog textarea { font-size:16px!important }
+  .metrics b { font-size:20px; overflow-wrap:anywhere }
+  #alerts { flex-wrap:wrap; gap:8px }
+  #notice { width:100%; overflow-wrap:anywhere }
+  #home { min-width:0 }
+  .panel { min-width:0; height:auto; animation:none }
+  .tile { min-height:84px }
+  #mode-options { grid-template-columns:minmax(0,1fr) }
+  dialog { max-width:94vw; padding:18px }
+}
