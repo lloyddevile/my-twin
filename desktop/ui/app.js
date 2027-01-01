@@ -186,7 +186,7 @@ function applyStatus(next) {
   if (selected && !status.messages.some(message => message.id === selected.id)) selected = null
   const labels = {
     idle: 'Belum dimulai', connecting: 'Menghubungkan…', retry: 'Mencoba terhubung lagi…',
-    qr: 'Pindai QR dengan WhatsApp', open: 'Terhubung',
+    qr: 'Pindai QR dengan WhatsApp', pairing: 'Masukkan pairing code di WhatsApp', open: 'Terhubung',
     loggedOut: 'Sesi berakhir. Tautkan ulang perangkat.',
     error: 'Koneksi gagal. Periksa sesi dan coba lagi.'
   }
@@ -198,8 +198,10 @@ function applyStatus(next) {
   if (status.connection === 'error') connectionLabel.textContent = 'Koneksi gagal'
   if (status.connection === 'retry') connectionLabel.textContent = 'Mencoba lagi…'
   if (status.connection === 'qr') connectionLabel.textContent = 'Pindai QR'
+  if (status.connection === 'pairing') connectionLabel.textContent = 'Pairing code'
   document.querySelector('#session-hint').textContent = status.connection === 'open'
-    ? 'MyTwin menyimpan sesi di perangkat ini dan menyambung kembali saat dibuka.'
+    ? (window.myTwinWeb ? 'Sesi tersimpan di server. Keluar dari browser tidak menghentikan WhatsApp.' :
+      'MyTwin menyimpan sesi di perangkat ini dan menyambung kembali saat dibuka.')
     : status.connection === 'loggedOut'
       ? 'Sesi tidak bisa digunakan lagi. Pilih Tautkan ulang untuk memindai QR baru.'
       : 'Setelah login pertama, MyTwin memakai sesi yang tersimpan saat dibuka kembali.'
@@ -208,6 +210,25 @@ function applyStatus(next) {
   if (status.connection === 'qr' && status.qrDataUrl) whatsappQr.src = status.qrDataUrl
   else whatsappQr.removeAttribute('src')
   whatsappQrWrap.classList.toggle('visible', status.connection === 'qr' && !!status.qrDataUrl)
+  const pairingHint = byId('pairing-help')
+  if (status.connection === 'pairing' && status.pairingCode) {
+    pairingHint.textContent = 'Kode pairing: ' + status.pairingCode + '. Di WhatsApp buka Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.'
+  } else if (status.connection !== 'pairing') {
+    pairingHint.textContent = 'Masukkan nomor akun yang akan ditautkan, lalu pilih pairing code. Nomor ini berbeda dari nomor pengirim di atas.'
+  }
+  byId('wa-page-status').textContent = labels[status.connection] || 'Tidak terhubung'
+  byId('wa-page-status').classList.toggle('online', status.connection === 'open')
+  byId('nav-status').textContent = status.connection === 'open' ? 'WA aktif' : 'WA offline'
+  byId('nav-status').classList.toggle('online', status.connection === 'open')
+  byId('link-account').hidden = status.connection === 'open'
+  byId('wa-stop-page').hidden = ['idle', 'loggedOut'].includes(status.connection)
+  if (status.connection === 'qr' && status.qrDataUrl) pageQr.src = status.qrDataUrl
+  else pageQr.removeAttribute('src')
+  pageQrWrap.classList.toggle('visible', status.connection === 'qr' && !!status.qrDataUrl)
+  byId('wa-pair-code').textContent = status.pairingCode
+    ? 'Pairing code: ' + status.pairingCode + '. Di WhatsApp pilih Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.'
+    : status.connection === 'pairing' ? 'Meminta pairing code…'
+      : 'Pilih QR atau masukkan nomor akun lalu minta pairing code. Ini nomor akun yang ditautkan, bukan kontak AI.'
   updateChart(status.messages)
   renderMessages(status.messages)
   refresh()
@@ -232,9 +253,13 @@ async function syncWhatsapp(command = 'whatsapp_status', args = {}) {
     if (version !== pollVersion) return
     feedback.textContent = String(error)
     if (!changing) {
-      applyStatus({ connection: 'idle', allowedNumber: '', messages: [], assistant: { mode: 'available' } })
-      connectionLabel.textContent = 'Layanan gagal'
+      // A failed browser poll is not a command to switch the server to
+      // Available. Retain last known mode and show connectivity separately.
+      connectionLabel.textContent = 'Server tidak terjangkau'
+      whatsappStatus.dataset.state = 'error'
+      whatsappStatusText.textContent = 'Server tidak terjangkau · status terakhir dipertahankan'
     }
+    if (changing) throw error
   } finally {
     if (version === pollVersion) {
       configuring = false
