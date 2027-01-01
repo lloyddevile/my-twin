@@ -518,6 +518,47 @@ fn call_with_fallback(body: Value) -> Result<Value, String> {
 mod tests {
     use super::*;
     #[test]
+    fn training_matches_only_related_prompts() {
+        let config = json!({"relationship":"dosen","corrections":[
+            {"prompt":"Jadwal rapat kapan?", "answer":"Belum pasti, Pak."}
+        ]});
+        assert!(relationship_style(&config).contains("formal"));
+        assert_eq!(closest_correction(&config, "kapan jadwal rapat ya").unwrap()["answer"], "Belum pasti, Pak.");
+        assert!(closest_correction(&config, "kapan libur?").is_none());
+    }
+    #[test]
+    fn empathy_precedes_banter() {
+        assert!(conversation_cue("capek banget wkwk").contains("Validasi"));
+        assert!(conversation_cue("Sip makasih ya!").contains("Tutup"));
+        assert!(conversation_cue("Besok rapat?").contains("belum pasti"));
+    }
+    #[test]
+    fn private_owner_data_is_only_for_preview() {
+        let owner = json!({"identity":"Nama", "study":"Kampus", "evening":"Hobi",
+            "private":{"birth":"Rahasia"}});
+        assert_eq!(owner_context(&owner, "Kuliah di mana?", false), "Nama\nKampus");
+        assert_eq!(owner_context(&owner, "Kapan lahir?", false), "Nama");
+        assert!(owner_context(&owner, "Kapan lahir?", true).contains("Rahasia"));
+    }
+    #[test]
+    fn examples_keep_latest_message_and_respect_tone() {
+        for tone in ["formal", "hangat", "santai"] {
+            let mut body = json!({"messages":[{"role":"system"},{"role":"user","content":"pesan baru"}]});
+            add_examples(&mut body, &json!({"tone":tone}), "aku sedih wkwk");
+            let messages = body["messages"].as_array().unwrap();
+            assert_eq!(messages.last().unwrap()["content"], "pesan baru");
+            assert_eq!(messages.len() == 2, tone == "formal");
+            assert!(!body.to_string().contains("Wkwk"));
+        }
+    }
+    #[test]
+    fn pickup_is_not_automatically_confirmed() {
+        let result = generate("Besok bisa jemput jam 8?", true, |_| {
+            Ok(json!({"message":{"content":"Ya, jadi jam 8."}}))
+        });
+        assert!(result.is_err());
+    }
+    #[test]
     fn ordinary_location_question_can_be_answered() {
         let result = generate("Kamu dimana?", true, |req| {
             assert!(req["messages"][1]["content"] == "Kamu dimana?");
@@ -557,5 +598,18 @@ mod tests {
                 generate("halo", true, |_| Ok(json!({"message":{"content":content}}))).is_err()
             );
         }
+    }
+
+    #[test]
+    fn cloud_provider_messages_keep_indonesian_system_prompt_and_roles() {
+        let (system, contents) = messages_for_gemini(&json!({"messages":[
+            {"role":"system","content":"Balas dalam bahasa Indonesia."},
+            {"role":"user","content":"Hai"},
+            {"role":"assistant","content":"Halo"}
+        ]}));
+        assert_eq!(system, "Balas dalam bahasa Indonesia.");
+        assert_eq!(contents[0]["role"], "user");
+        assert_eq!(contents[1]["role"], "model");
+        assert_eq!(contents[1]["parts"][0]["text"], "Halo");
     }
 }
