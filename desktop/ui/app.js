@@ -80,7 +80,7 @@ function showOutput(text = '', error = false) {
     : 'Nyalakan Mode sibuk agar AI langsung membalas.')
   replyOutput.dataset.empty = String(!text)
   replyOutput.dataset.error = String(error)
-  document.querySelector('#speak').hidden = !text.startsWith('[Asisten AI]') || error
+  document.querySelector('#speak').hidden = !text.endsWith(' ✦') || error
 }
 
 function invalidate() {
@@ -108,15 +108,21 @@ function refresh() {
   document.querySelector('#settings-button').disabled = locked
   simulate.disabled = locked
   allowedNumber.disabled = locked
-  whatsappStart.disabled = locked
+  whatsappStart.disabled = locked || status.connection === 'pairing'
+  pairingNumber.disabled = locked
+  pairingButton.disabled = locked || status.connection === 'pairing'
   stopButton.disabled = locked
   stopButton.hidden = ['idle', 'loggedOut'].includes(status.connection)
+  byId('wa-pair-page').disabled = locked || ['connecting', 'pairing', 'qr', 'open'].includes(status.connection)
+  byId('wa-start-qr').disabled = locked || ['connecting', 'pairing', 'qr', 'open'].includes(status.connection)
+  byId('wa-stop-page').disabled = locked || ['idle', 'loggedOut'].includes(status.connection)
+  byId('wa-stop-page').hidden = ['idle', 'loggedOut'].includes(status.connection)
   whatsappStart.textContent = status.connection === 'loggedOut' ? 'Tautkan ulang' :
     status.connection === 'open' ? 'Simpan nomor' : 'Mulai WhatsApp'
   byId('raw-button').hidden = !(selected || status.messages[0])?.analyzed
   help.textContent = status.assistant?.armed
-    ? 'Balasan otomatis aktif untuk +' + status.allowedNumber + '. Media dan pesan mendesak ditangani sendiri.'
-    : status.selfContact ? 'Ganti nomor akun sendiri dengan nomor pengirim lain.'
+    ? 'Balasan otomatis aktif untuk ' + (status.allowedNumbers?.length || 0) + ' kontak.'
+    : status.selfContact ? 'Keluarkan nomor akun dari daftar kontak yang dibalas AI.'
       : 'Nyalakan Mode sibuk untuk membalas pesan baru secara otomatis.'
   for (const card of whatsappInbox.querySelectorAll('button')) {
     card.disabled = locked
@@ -136,7 +142,7 @@ function renderMessages(messages) {
     showSelection()
     return
   }
-  const labels = { sent: 'AI membalas', sending: 'AI sedang membalas…', unknown: 'Perlu diperiksa', ready: 'Menunggu' }
+  const labels = { sent: 'AI membalas', sending: 'AI sedang membalas…', unknown: 'Gagal dikirim', ready: 'Menunggu' }
   whatsappInbox.replaceChildren(...messages.map(message => {
     const card = document.createElement('button')
     card.type = 'button'
@@ -146,7 +152,7 @@ function renderMessages(messages) {
     const sender = document.createElement('strong')
     sender.textContent = message.kind && !message.analyzed
       ? 'Analisis ' + ({ audio: 'voice note', image: 'foto', video: 'video' })[message.kind]
-      : '+' + status.allowedNumber + ' · ' + labels[message.state]
+      : '+' + (message.number || status.allowedNumber) + ' · ' + labels[message.state]
     const text = document.createElement('span')
     text.textContent = message.text
     card.append(sender, text)
