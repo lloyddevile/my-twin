@@ -3,7 +3,7 @@ const path = require('node:path')
 const { Socket } = require('node:net')
 const { createInterface } = require('node:readline')
 const { Assistant } = require('./assistant')
-const { Inbox, validNumber } = require('./inbox')
+const { Inbox, validNumber, directNumber } = require('./inbox')
 
 const selfError = 'Ini nomor akun yang login. Masukkan nomor orang yang mengirim pesan ke akun ini.'
 
@@ -12,7 +12,8 @@ class WhatsApp {
     this.authDir = authDir
     this.baileys = baileys
     this.qr = qr
-    this.allowedFile = path.join(authDir, 'allowed-number.txt')
+    this.allowedFile = path.join(authDir, 'allowed-numbers.txt')
+    this.legacyAllowedFile = path.join(authDir, 'allowed-number.txt')
     this.sessionFile = path.join(authDir, 'active-session.txt')
     this.sessionDir = authDir
     if (fs.existsSync(this.sessionFile)) {
@@ -20,10 +21,18 @@ class WhatsApp {
       if (!/^session-[a-zA-Z0-9]{6}$/.test(name)) throw new Error('Folder sesi tidak valid.')
       this.sessionDir = path.join(authDir, name)
     }
-    this.inbox = new Inbox(fs.existsSync(this.allowedFile)
-      ? fs.readFileSync(this.allowedFile, 'utf8').trim() : '')
+    const stored = fs.existsSync(this.allowedFile)
+      ? fs.readFileSync(this.allowedFile, 'utf8').split(/\r?\n/)
+      : fs.existsSync(this.legacyAllowedFile)
+        ? [fs.readFileSync(this.legacyAllowedFile, 'utf8').trim()]
+        : []
+    this.inbox = new Inbox(stored)
+    this.persistContacts()
     this.connection = 'idle'
     this.qrDataUrl = ''
+    this.pairingCode = ''
+    this.pairingNumber = ''
+    this.pairingFile = path.join(authDir, 'pairing-pending')
     this.attempt = 0
     this.generation = 0
     this.saving = Promise.resolve()
@@ -31,11 +40,12 @@ class WhatsApp {
   }
 
   restore() {
-    if (this.connection !== 'idle' || !this.inbox.number) return
+    if (this.connection !== 'idle') return
     if (fs.existsSync(path.join(this.sessionDir, 'logged-out'))) {
       this.connection = 'loggedOut'
       return
     }
+    if (fs.existsSync(this.pairingFile)) return
     const file = path.join(this.sessionDir, 'creds.json')
     if (!fs.existsSync(file)) return
     try {
@@ -59,8 +69,10 @@ class WhatsApp {
     return {
       connection: this.connection,
       qrDataUrl: this.qrDataUrl,
+      pairingCode: this.pairingCode,
+      allowedNumbers: this.inbox.numbers,
       allowedNumber: this.inbox.number,
-      selfContact: this.isOwner(this.inbox.number),
+      selfContact: this.inbox.numbers.some(number => this.isOwner(number)),
       messages: this.inbox.list(), assistant
     }
   }
