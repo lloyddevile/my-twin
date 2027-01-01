@@ -327,6 +327,7 @@ class Assistant {
         return item.raw
       }
       case 'monitor': return media.monitor()
+      case 'owner': return readOwner()
       case 'speak': return media.speak(data.text)
       case 'profile': return { config: this.config, number: inbox.number, ...this.status() }
       case 'history':
@@ -335,16 +336,20 @@ class Assistant {
           summary: this.memory.summary(this.contact), stats: this.memory.stats(this.contact) }
       case 'mode':
         if (data.number !== inbox.number || data.version !== this.version) throw new Error('Sesi berubah.')
-        if (automaticModes.has(data.mode) && (!inbox.number || this.app.isOwner(inbox.number))) {
-          throw new Error('Masukkan nomor pengirim lain di WhatsApp.')
+        if (this.emergency) throw new Error('Tinjau pesan penting dan ambil alih dulu.')
+        if ((automaticModes.has(data.mode) || data.mode === 'smart') &&
+            (!inbox.numbers.length || inbox.numbers.some(number => this.app.isOwner(number)))) {
+          throw new Error('Tambahkan nomor kontak lain di Kelola WhatsApp.')
         }
-        if (!['available', 'busy', 'gaming', 'focus', 'sleep'].includes(data.mode)) throw new Error('Mode tidak valid.')
+        if (!['available', 'busy', 'gaming', 'focus', 'sleep', 'smart'].includes(data.mode)) throw new Error('Mode tidak valid.')
         this.cancel()
-        this.mode = data.mode
+        this.setMode(data.mode)
         this.notice = ''
         return this.status()
       case 'takeover':
-        this.mode = 'available'
+        if (this.emergency && data.emergency !== this.emergency.id) throw new Error('Ada pesan penting baru. Periksa kembali.')
+        this.emergency = null
+        this.setMode('available')
         this.cancel()
         this.notice = ''
         return this.status()
@@ -352,8 +357,15 @@ class Assistant {
         if (!this.job || this.job.id !== data.job) throw new Error('Proses dibatalkan.')
         return this.job
     }
-    if (data.version !== this.version || data.number !== inbox.number) throw new Error('Sesi berubah. Buka ulang halaman.')
+    const scopeNumber = op === 'analyze' && data.id ? inbox.source(data.id).number : inbox.number
+    if (data.version !== this.version || data.number !== scopeNumber || !inbox.hasNumber(data.number)) {
+      throw new Error('Sesi berubah. Buka ulang halaman.')
+    }
     switch (op) {
+      case 'saveOwner':
+        saveOwner(data)
+        this.cancel()
+        return this.status()
       case 'review':
         if (!this.config.memory || !this.job?.oldest || this.job.id !== data.job ||
             typeof data.text !== 'string' || !data.text.trim() || data.text.length > 700) {
@@ -363,8 +375,12 @@ class Assistant {
         this.cancel()
         return this.status()
       case 'save':
-        if (!this.config.memory) this.historyRequested = false
-        this.config = this.memory.save(this.contact, data.config)
+        if (!this.config.memory) this.historyRequested.delete(this.contact)
+        const next = this.memory.save(this.contact, data.config)
+        if (this.mode === 'smart' && ['period', 'from', 'until', 'activity'].some(k => next[k] !== this.config[k])) {
+          this.setMode('available')
+        }
+        this.config = next
         this.cancel()
         return this.status()
       case 'clear':
@@ -379,7 +395,7 @@ class Assistant {
         if (op === 'simulate' && (typeof data.text !== 'string' || !data.text.trim() || data.text.length > 2000)) {
           throw new Error('Isi pesan simulasi.')
         }
-        this.job = { id: randomUUID(), done: false }
+        this.job = { id: randomUUID(), done: false, asContact: data.asContact === true }
         this.process(this.job, op === 'analyze' ? data.id : null, op === 'simulate' ? data.text : undefined)
         return this.job.id
       }
