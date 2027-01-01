@@ -1,11 +1,13 @@
 {
   "private": true,
   "type": "commonjs",
+  "scripts": {
+    "start": "node web.js",
+    "test": "node --test server.test.js web.test.js"
+  },
   "dependencies": {
-    "lloyddevile-baileys": "file:./vendor/baileys",
+    "@whiskeysockets/baileys": "7.4.0",
     "qrcode": "^1.5.4",
-    "sharp": "^0.34.5",
-    "fluent-ffmpeg": "^2.1.3",
-    "jimp": "^0.16.13"
+    "sharp": "^0.34.5"
   }
 }
